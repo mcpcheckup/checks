@@ -21,4 +21,5 @@ export type {
   FetchLike,
   FetchCallOptions,
   ProbeBudget,
+  TlsObserveLike,
 } from './types.ts'

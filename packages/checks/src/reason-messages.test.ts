@@ -37,6 +37,9 @@ const EXPECTED_KEYS = [
   'latency_not_recorded', 'auth_no_challenge_observed', 'error_shape_not_observed',
   'tools_list_incomplete',
   'latency_measured', 'latency_no_samples', 'latency_not_signed_auth_gated',
+  'tls_observer_unavailable', 'tls_timeout', 'tls_dns_failed', 'tls_handshake_failed', 'tls_blocked_by_policy',
+  'tls_not_443', 'tls_no_leaf', 'tls_certificate_auth_gated_scope',
+  'tls_certificate_expired', 'tls_certificate_chain_invalid', 'tls_certificate_san_mismatch',
 ]
 
 async function main() {
@@ -54,11 +57,11 @@ async function main() {
     }
   })
 
-  // Twenty-six keys require params (requireParam throws if omitted — that's the
+  // Twenty-seven keys require params (requireParam throws if omitted — that's the
   // load-bearing safety net catching a future emitter bug that forgets to
   // pass one; see reason-messages.ts). This test isn't the place to exercise
   // that throw — it's a smoke test that every entry renders non-empty text —
-  // so it feeds each of those twenty-six a minimal representative params object and
+  // so it feeds each of those twenty-seven a minimal representative params object and
   // leaves every param-free key on a genuine zero-arg call.
   const MINIMAL_PARAMS: Partial<Record<string, Record<string, string | number>>> = {
     probe_aborted: { message: 'x' },
@@ -87,6 +90,7 @@ async function main() {
     reachability_unanswered: { kind: 'timeout' },
     probe_blocked_by_policy: { code: 'PRIVATE_USE' },
     latency_measured: { n: 3, p50_ms: 20, p95_ms: 30, timed_to: 'response_headers' },
+    tls_certificate_expired: { not_after: '2026-11-01T00:00:00.000Z' },
   }
 
   await t('MINIMAL_PARAMS lists exactly the keys whose renderer throws with no params (derived from the table, not hand-kept)', () => {
@@ -94,10 +98,10 @@ async function main() {
       try { REASON_MESSAGES[key]!.en(); return false } catch { return true }
     })
     assert.deepEqual(needsParams.sort(), Object.keys(MINIMAL_PARAMS).sort())
-    assert.equal(needsParams.length, 26)
+    assert.equal(needsParams.length, 27)
   })
 
-  await t('every entry renders non-empty text (zero-arg for param-free keys, minimal params for the twenty-six that require them)', () => {
+  await t('every entry renders non-empty text (zero-arg for param-free keys, minimal params for the twenty-seven that require them)', () => {
     for (const key of Object.keys(REASON_MESSAGES)) {
       const params = MINIMAL_PARAMS[key]
       assert.ok(REASON_MESSAGES[key]!.en(params).length > 0, `${key}: en() is empty`)
@@ -105,7 +109,7 @@ async function main() {
     }
   })
 
-  await t('SECURITY: the twenty-six param-taking keys throw (not silently render blank) when required params are omitted', () => {
+  await t('SECURITY: the twenty-seven param-taking keys throw (not silently render blank) when required params are omitted', () => {
     for (const key of Object.keys(MINIMAL_PARAMS)) {
       assert.throws(() => REASON_MESSAGES[key]!.en(), /missing required param/, `${key}: en() should throw with no params`)
       assert.throws(() => REASON_MESSAGES[key]!.zh(), /missing required param/, `${key}: zh() should throw with no params`)

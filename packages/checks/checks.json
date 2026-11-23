@@ -1,6 +1,6 @@
 {
   "$schema": "https://mcpcheckup.com/schema/checks-registry-v0.1.json",
-  "registry_version": "0.19.0",
+  "registry_version": "0.20.0",
   "suite_id": "remote-baseline-v0.1",
   "generated_from": "PRD v1.4 §5.2 / UI §5.2.1 §5.2.2",
   "groups": [
@@ -151,7 +151,7 @@
       }
     },
     {
-      "n": 11, "check_id": "tls_certificate", "group": "sec", "docs_version": "v0.1.0",
+      "n": 11, "check_id": "tls_certificate", "group": "sec", "docs_version": "v0.2.0",
       "predicate_zh": "证书有效、未过期、SAN 匹配、链完整",
       "predicate_en": "certificate is valid, unexpired, SAN matches, chain is complete",
       "failure_status": "FAILED",

@@ -7,6 +7,7 @@ import frozen0160Checks from './frozen/suite-0.16.0/checks.json' with { type: 'j
 import frozen0170Checks from './frozen/suite-0.17.0/checks.json' with { type: 'json' }
 import frozen0180Checks from './frozen/suite-0.18.0/checks.json' with { type: 'json' }
 import frozen0193Checks from './frozen/suite-0.19.3/checks.json' with { type: 'json' }
+import frozen0200Checks from './frozen/suite-0.20.0/checks.json' with { type: 'json' }
 
 /** Registry 0.13.0, the one suite 0.14.0 shipped with. */
 const FROZEN_0130_REGISTRY: Pick<ChecksRegistry, 'registry_version' | 'checks'> = frozen0140Checks
@@ -20,6 +21,8 @@ const FROZEN_0160_REGISTRY: Pick<ChecksRegistry, 'registry_version' | 'checks'> 
 const FROZEN_0170_REGISTRY: Pick<ChecksRegistry, 'registry_version' | 'checks'> = frozen0180Checks
 /** Registry 0.18.0, the one suites 0.19.0 to 0.19.3 shipped with (frozen/suite-0.19.3/checks.json). */
 const FROZEN_0180_REGISTRY: ChecksRegistry = frozen0193Checks as ChecksRegistry
+/** Registry 0.19.0, the one suite 0.20.0 shipped with (frozen/suite-0.20.0/checks.json). */
+const FROZEN_0190_REGISTRY: ChecksRegistry = frozen0200Checks as ChecksRegistry
 
 let pass = 0, fail = 0
 function t(name: string, fn: () => void) {
@@ -316,14 +319,15 @@ const HYGIENE_REPLACED_0180: { en: [string, string][]; zh: [string, string][] } 
 }
 t('suite 0.19.0：tool_description_hygiene.how_en / how_zh = registry 0.17.0 的原文恰好替换十四处（逐字固定）；其余检查与其余字段一字不动', () => {
   const before = FROZEN_0170_REGISTRY.checks.find((c) => c.check_id === 'tool_description_hygiene')!
-  const now = CHECKS_REGISTRY.checks.find((c) => c.check_id === 'tool_description_hygiene')!
+  // Registry 0.18.0 itself (frozen/suite-0.19.3/checks.json): registry 0.20.0 moves tls_certificate's docs_version.
+  const now = FROZEN_0180_REGISTRY.checks.find((c) => c.check_id === 'tool_description_hygiene')!
   assert.equal(now.explain.how_en, apply(before.explain.how_en, HYGIENE_REPLACED_0180.en))
   assert.equal(now.explain.how_zh, apply(before.explain.how_zh, HYGIENE_REPLACED_0180.zh))
   assert.ok(now.explain.how_en.includes('length alone no longer counts as a risk') && now.explain.how_zh.includes('仅凭长度不再算作风险'), 'the demotion is stated')
   assert.ok(!now.explain.how_en.includes('bidi override characters, anomalous length,') && !now.explain.how_zh.includes('双向覆盖符、异常长度、'), 'anomalous length is no longer in the list of risks')
   assert.deepStrictEqual({ ...now, docs_version: before.docs_version, explain: { ...now.explain, how_en: before.explain.how_en, how_zh: before.explain.how_zh } }, before)
   const others = (r: Pick<ChecksRegistry, 'checks'>) => r.checks.filter((c) => c.check_id !== 'tool_description_hygiene')
-  assert.deepStrictEqual(others(CHECKS_REGISTRY), others(FROZEN_0170_REGISTRY))
+  assert.deepStrictEqual(others(FROZEN_0180_REGISTRY), others(FROZEN_0170_REGISTRY))
   for (const [, to] of [...HYGIENE_REPLACED_0180.en, ...HYGIENE_REPLACED_0180.zh]) assert.doesNotMatch(to, /\b(certified|secure|safe|trusted)\b|评分|健康度|通过率|付费/i) // whole words: the quoted phrase "entrusted" is not "trusted"
 })
 
@@ -379,14 +383,31 @@ t('redirect_policy.how 不再写「所有请求都跟随」的旧说法，写的
 // Registry 0.19.0 (suite 0.20.0) moves no check at all: auth.ts now judges a metadata document
 // that is a JSON array as not a JSON object, which is a change to the judgment, not to what any
 // check says it does, so the one field that differs from registry 0.18.0 is registry_version
-// itself (frozen/suite-0.19.3/checks.json). A later bump of any check updates these tables in
-// the same change, deliberately.
+// itself (frozen/suite-0.19.3/checks.json).
+// Registry 0.20.0 (suite 0.21.0) moves tls_certificate alone (v0.2.0: it is judged from a TLS
+// observation when the caller supplies one, as latency_profile moved when it was first measured);
+// its text and every other value are registry 0.19.0's (frozen/suite-0.20.0/checks.json). A later
+// bump of any check updates these tables in the same change, deliberately.
+t('registry 0.20.0（suite 0.21.0）与 registry 0.19.0 的 checks.json 只差 registry_version 与 tls_certificate 的 docs_version（v0.2.0）：说明文字、预算与其余 14 项逐字相同', () => {
+  assert.equal(FROZEN_0190_REGISTRY.registry_version, '0.19.0')
+  assert.equal(CHECKS_REGISTRY.registry_version, '0.20.0')
+  const tls = FROZEN_0190_REGISTRY.checks.find((c) => c.check_id === 'tls_certificate')!
+  assert.equal(tls.docs_version, 'v0.1.0')
+  assert.deepStrictEqual(CHECKS_REGISTRY, {
+    ...FROZEN_0190_REGISTRY,
+    registry_version: '0.20.0',
+    checks: FROZEN_0190_REGISTRY.checks.map((c) => (c.check_id === 'tls_certificate' ? { ...c, docs_version: 'v0.2.0' } : c)),
+  })
+  assert.deepStrictEqual(Object.keys(CHECKS_REGISTRY), Object.keys(FROZEN_0190_REGISTRY), 'no key added, dropped or moved')
+  assert.deepStrictEqual(Object.keys(CHECKS_REGISTRY.checks.find((c) => c.check_id === 'tls_certificate')!), Object.keys(tls), 'docs_version stays where it was in the entry')
+})
+
 t('registry 0.19.0（suite 0.20.0）与 registry 0.18.0 的 checks.json 只差 registry_version：每项检查的 docs_version、说明文字、预算逐字相同', () => {
   assert.equal(FROZEN_0180_REGISTRY.registry_version, '0.18.0')
-  assert.equal(CHECKS_REGISTRY.registry_version, '0.19.0')
-  assert.deepStrictEqual(CHECKS_REGISTRY, { ...FROZEN_0180_REGISTRY, registry_version: '0.19.0' })
+  assert.equal(FROZEN_0190_REGISTRY.registry_version, '0.19.0')
+  assert.deepStrictEqual(FROZEN_0190_REGISTRY, { ...FROZEN_0180_REGISTRY, registry_version: '0.19.0' })
   assert.deepStrictEqual(
-    Object.keys(CHECKS_REGISTRY),
+    Object.keys(FROZEN_0190_REGISTRY),
     Object.keys(FROZEN_0180_REGISTRY),
     'registry_version stays where it was in the file: no key added, dropped or moved',
   )

@@ -13,6 +13,8 @@ import { judgeAuthMetadata, judgeAuthMetadataFromGate } from './auth.ts'
 import { authObservationOf, keepLastOkBody } from './auth-observation.ts'
 import { judgeErrorTaxonomy } from './error-taxonomy.ts'
 import { judgeLatency } from './latency.ts'
+import { judgeTlsCertificate, startTlsObservation } from './tls-certificate.ts'
+import type { TlsObservation } from './tls-certificate.ts'
 import { computeToolsetFingerprint, computeSchemaFingerprint, buildToolSnapshot } from './fingerprint.ts'
 import type { FingerprintVerdict } from './fingerprint.ts'
 import type { CheckDefinition, ChecksRegistry } from './registry.ts'
@@ -189,10 +191,10 @@ function judgeBaselineCheck(
  *  redirect abort from wire.ts or an arbitrary error thrown by fetchImpl
  *  itself, produces: reachability = ERROR/UNVERIFIED **only if it was not
  *  already settled** (i.e. the abort happened at or before the handshake), and
- *  every check that never got to run (except the always-out-of-scope
- *  tls_certificate and latency_profile, which finalize() judges from the
- *  requests that were answered) = SKIPPED/UNVERIFIED carrying the abort's own
- *  reason.
+ *  every check that never got to run (except tls_certificate, set before the
+ *  run or judged by finalize() from the TLS observation, and latency_profile,
+ *  which finalize() judges from the requests that were answered) =
+ *  SKIPPED/UNVERIFIED carrying the abort's own reason.
  *  Checks that already COMPLETED before the abort keep whatever result they
  *  earned — "we verified the protocol handshake, then ran out of budget" is a
  *  coherent, honest statement; discarding an already-verified observation would
@@ -224,9 +226,20 @@ function judgeBaselineCheck(
  *  when the FetchLike timed at least one POST, except on a run whose
  *  handshake is credential-gated (latency_not_signed_auth_gated); otherwise SKIPPED/UNVERIFIED
  *  latency_not_recorded (answered, not timed) or latency_no_samples (nothing
- *  answered). It sends no request of its own and changes no other row. */
+ *  answered). It sends no request of its own and changes no other row.
+ *  Suite 0.21.0: with input.tlsObserveImpl, tls_certificate is judged from the
+ *  caller's TLS observation of the endpoint (tls-certificate.ts). The call is
+ *  made before the first request and its answer awaited once, at the end, so
+ *  it runs alongside the requests; it goes through no FetchLike, counts against
+ *  no request or time budget, and changes no other row. Without it the row is
+ *  the out-of-scope one suites up to 0.20.0 always wrote. */
 export async function runProbe(input: ProbeInput): Promise<ProbeResult> {
-  const { target, fetchImpl, budget, now, newId, approvedBaseline, provenance, registry } = input
+  const { target, fetchImpl, budget, now, newId, approvedBaseline, provenance, registry, tlsObserveImpl } = input
+
+  // Suite 0.21.0: started before anything else; never rejects. Undefined when
+  // there is no seam, or no endpoint to observe (stdio).
+  const tlsPending = target.transport === 'remote' && tlsObserveImpl !== undefined ? startTlsObservation(tlsObserveImpl, target.endpointUrl) : undefined
+  let tlsObservation: TlsObservation | null = null
 
   const assertionsByCheckId = new Map<string, Assertion>()
   const driftEvents: DriftEvent[] = []
@@ -277,13 +290,16 @@ export async function runProbe(input: ProbeInput): Promise<ProbeResult> {
       if (assertionsByCheckId.has(def.check_id)) continue
       // Suite 0.16.0: written by finalize() on every path, never by a cascade.
       if (def.check_id === 'latency_profile') continue
+      // Suite 0.21.0: with an observation pending, written by finalize() too.
+      if (def.check_id === 'tls_certificate' && tlsPending !== undefined) continue
       A(def.check_id, execution_status, 'UNVERIFIED', reason)
     }
   }
 
-  // tls_certificate is out of this executor's scope unconditionally — set first
-  // so every other branch below can rely on it already being present.
-  A('tls_certificate', 'SKIPPED', 'UNVERIFIED', { key: 'tls_certificate_out_of_scope' })
+  // Without an observation pending, tls_certificate is out of this executor's
+  // scope — set first so every other branch below can rely on it already being
+  // present. With one, finalize() judges it.
+  if (tlsPending === undefined) A('tls_certificate', 'SKIPPED', 'UNVERIFIED', { key: 'tls_certificate_out_of_scope' })
   // Suite 0.16.0: latency_profile is judged once, in finalize(), from the
   // times wire.ts kept (judgeLatency); no branch below and no cascade writes
   // it. Suites 0.12.0 to 0.15.0 set it here: latency_not_recorded everywhere.
@@ -618,11 +634,18 @@ export async function runProbe(input: ProbeInput): Promise<ProbeResult> {
     cascadeRemaining('SKIPPED', cascadeReason)
   }
 
+  if (tlsPending !== undefined) tlsObservation = await tlsPending
   return finalize()
 
   function finalize(): ProbeResult {
     const latency = judgeLatency(ctx?.latency, handshakeGated)
     A('latency_profile', latency.execution_status, latency.assertion_status, latency.reason)
+    // Suite 0.21.0: expiry is judged at the run's observed_at, the tool
+    // snapshot's time when there is one, else now() (the caller's clock).
+    if (tlsPending !== undefined) {
+      const tls = judgeTlsCertificate(tlsObservation, handshakeGated, () => toolSnapshot?.observed_at ?? now())
+      A('tls_certificate', tls.execution_status, tls.assertion_status, tls.reason)
+    }
     // Closed-count guarantee: any registry check_id this implementation somehow
     // forgot to compute becomes an explicit ERROR, never a silent omission.
     for (const def of registry.checks) {

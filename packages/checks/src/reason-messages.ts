@@ -46,6 +46,65 @@ export const REASON_MESSAGES: Record<string, { en: ReasonRenderer; zh: ReasonRen
     en: () => 'This check requires a TLS-terminating container executor to validate the certificate chain — out of scope for this fetch-based prober.',
     zh: () => '此检查由 container executor 校验证书链，不在本探测器（fetch-based prober）的执行范围内',
   },
+  // Suite 0.21.0 (tls-certificate.ts). The UNVERIFIED keys render no params.
+  // The three FAILED keys carry not_after always and code (Node.js's error code)
+  // only when there was one; only the expired sentence reads not_after.
+  tls_observer_unavailable: {
+    en: () => 'Not checked: our TLS observer did not return a usable result for this run. This is a problem on our side, not a finding about the server.',
+    zh: () => '未检查：本轮我们的 TLS 观察服务没有返回可用的结果。这是我们这边的问题，不是对该服务器的结论。',
+  },
+  tls_timeout: {
+    en: () => "Not checked: the TLS handshake with the endpoint's host did not finish within our time limit, so no certificate was read.",
+    zh: () => '未检查：与该 endpoint 主机的 TLS 握手没有在我们的时限内完成，因此没有读到证书。',
+  },
+  tls_dns_failed: {
+    en: () => "Not checked: our TLS observer could not resolve the endpoint's host name, so no certificate was read.",
+    zh: () => '未检查：我们的 TLS 观察服务没能解析该 endpoint 的域名，因此没有读到证书。',
+  },
+  tls_handshake_failed: {
+    en: () => "Not checked: our TLS observer did not get a usable TLS handshake from the endpoint's host, so no certificate was read.",
+    zh: () => '未检查：我们的 TLS 观察服务没有从该 endpoint 的主机得到可用的 TLS 握手，因此没有读到证书。',
+  },
+  tls_blocked_by_policy: {
+    en: () => "Not checked: our TLS observer declined to connect to the endpoint's host under its own policy, so no certificate was read.",
+    zh: () => '未检查：我们的 TLS 观察服务按自身策略没有连接该 endpoint 的主机，因此没有读到证书。',
+  },
+  tls_not_443: {
+    en: () => 'Not checked: the endpoint is not an https URL on the default port 443, the only one our TLS observer connects to, so no certificate was read.',
+    zh: () => '未检查：该 endpoint 不是默认端口 443 上的 https 地址，而我们的 TLS 观察服务只连接这个端口，因此没有读到证书。',
+  },
+  tls_no_leaf: {
+    en: () => 'Not checked: the TLS handshake completed, but the server presented no certificate we could read, so nothing was judged.',
+    zh: () => '未检查：TLS 握手已完成，但服务器没有出示我们能读取的证书，因此没有作出判定。',
+  },
+  tls_certificate_auth_gated_scope: {
+    en: () => 'Not checked: this run stopped at an authentication challenge during the MCP handshake, and the signature of such a run does not cover the TLS certificate.',
+    zh: () => '未检查：本轮在 MCP 握手阶段停在认证质询处，这类运行的签名不涵盖 TLS 证书。',
+  },
+  tls_certificate_expired: {
+    en: (p) => {
+      const code = optionalParam(p, 'code')
+      return `The certificate the endpoint's host presented expired at ${requireParam(p, 'not_after')}, at or before the time of this run.${code !== undefined ? ` Node.js reported ${code}.` : ''}`
+    },
+    zh: (p) => {
+      const code = optionalParam(p, 'code')
+      return `该 endpoint 主机出示的证书已于 ${requireParam(p, 'not_after')} 过期（不晚于本轮运行的时间）。${code !== undefined ? `Node.js 报告的错误码为 ${code}。` : ''}`
+    },
+  },
+  tls_certificate_chain_invalid: {
+    en: (p) => {
+      const code = optionalParam(p, 'code')
+      return `The certificate chain the endpoint's host presented does not verify against Node.js's bundled Mozilla root list.${code !== undefined ? ` Node.js reported ${code}.` : ''}`
+    },
+    zh: (p) => {
+      const code = optionalParam(p, 'code')
+      return `该 endpoint 主机出示的证书链无法用 Node.js 自带的 Mozilla 根证书列表验证成功。${code !== undefined ? `Node.js 报告的错误码为 ${code}。` : ''}`
+    },
+  },
+  tls_certificate_san_mismatch: {
+    en: () => "The certificate the endpoint's host presented does not name that host (Node.js's host name check of the certificate reported a mismatch).",
+    zh: () => '该 endpoint 主机出示的证书没有列出这个主机名（Node.js 对该证书的主机名检查结果为不符）。',
+  },
   stdio_out_of_scope: {
     en: () => 'stdio transport is out of scope for this prober (remote-only — see README).',
     zh: () => 'stdio 传输不在本探测器当前范围内（remote-only，见 README）',

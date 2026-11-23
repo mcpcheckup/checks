@@ -108,7 +108,7 @@ handful of wire calls, and several checks read from the same call:
    `SKIPPED`/`UNVERIFIED` with `auth_no_challenge_observed` (suites up to 0.11.0
    recorded `COMPLETED`/`VERIFIED`); `VERIFIED` now means a 401 challenge was observed
    and its metadata checked out. Both are `SKIPPED`, not `COMPLETED`, like
-   `latency_profile` and `tls_certificate`: there was nothing for the check to look at.
+   `latency_profile` when it records no time: there was nothing for the check to look at.
    The name is reserved for a tool that should not exist, but a
    server can define it, so outside a credential gate the call is withheld when a
    `tools/list` page we read names it, when the list was not read to its end (step 3),
@@ -158,8 +158,11 @@ handful of wire calls, and several checks read from the same call:
    request of the same exchange. It used
    to be judged *last of all*, meaning "the whole probe completed within budget" — see
    the cascading-failure section below for why that was changed in T6.9-F.
-8. **`tls_certificate`** is set first and unconditionally, before anything else runs —
-   see "What's out of scope."
+8. **`tls_certificate`** depends on no request above. Without a TLS observer
+   (`ProbeInput.tlsObserveImpl`) it is set first, before anything else runs — see "What's
+   out of scope." With one (suite 0.21.0), the observer is called before the first
+   request and its answer is judged at the end of the run — see "TLS certificate"
+   below.
 
 ## The global probe budget, and why it's enforced in one place
 
@@ -211,8 +214,9 @@ A single `try`/`catch` wraps the entire wire sequence — handshake through the 
 `tools/call` probe. Any exception — `wire.ts`'s own `ProbeAborted` (budget exhausted),
 an error `@mcpcheckup/ssrf-guard` raised on the way to or from the target, or any other
 error `fetchImpl` throws — produces:
-every check that never got a chance to run (except `tls_certificate`, always out of
-scope regardless) becomes `SKIPPED`/`UNVERIFIED`, and `reachability` becomes
+every check that never got a chance to run (except `tls_certificate`, which no abort
+reaches: set before the run, or judged at its end from the TLS observation) becomes
+`SKIPPED`/`UNVERIFIED`, and `reachability` becomes
 `ERROR`/`UNVERIFIED` **if and only if it had not already been settled** — i.e. only
 when the abort landed at or before the handshake. **Checks that already `COMPLETED`
 before the abort keep whatever result they earned**, and since T6.9-F that expressly
@@ -579,6 +583,51 @@ At the end of the run `probe.ts` writes the one `latency_profile` row (`judgeLat
 The numbers travel in the signed `reason.params` of attestation payload v0.4; the
 schema, signer and verifier are unchanged.
 
+### TLS certificate (`tls_certificate`, suite 0.21.0)
+
+This package opens no socket and makes no TLS connection. A caller that has a
+TLS-terminating executor passes `ProbeInput.tlsObserveImpl`, `(endpointUrl) =>
+Promise<unknown>`: `runProbe` calls it once, with the endpoint URL, before its first
+request, so the handshake runs alongside the protocol requests, and awaits the answer at
+the end of the run. The call goes through no `FetchLike`, counts against no request or
+time budget, and changes no other row. The caller bounds its time. A `stdio` target is
+never observed. Without `tlsObserveImpl` the row is the one every earlier suite wrote:
+`SKIPPED`/`UNVERIFIED` `tls_certificate_out_of_scope`.
+
+The answer is parsed strictly (`tls-certificate.ts`): exactly the fields `outcome`,
+`not_after`, `issuer_cn`, `issuer_o`, `san_match`, `chain_verified`,
+`authorization_error` and `protocol`, with `outcome` one of `ok`, `timeout`,
+`dns_failed`, `handshake_failed`, `blocked_by_policy` or `not_443`, every other field
+`null` unless `outcome` is `ok`, and each fact of an `ok` answer in its own shape. The
+chain is verified against Node.js's bundled Mozilla root list by the executor. The
+rules, in order:
+
+- the MCP handshake stopped at a credential gate: `SKIPPED`/`UNVERIFIED`
+  `tls_certificate_auth_gated_scope` (an `auth_gated` payload covers only four checks
+  and requires every other row to be `UNVERIFIED`). A gate on `tools/list` alone is
+  judged like any other run;
+- no observation (the call rejected or threw, or the answer is not exactly an
+  observation): `SKIPPED`/`UNVERIFIED` `tls_observer_unavailable`, our side's failure,
+  never a finding about the server;
+- the observer never connected: `SKIPPED`/`UNVERIFIED` `tls_blocked_by_policy` or
+  `tls_not_443`;
+- it tried and read no certificate: `COMPLETED`/`UNVERIFIED` `tls_timeout`,
+  `tls_dns_failed` or `tls_handshake_failed`. None of these judges a certificate;
+  the `SKIPPED` ones, like the other checks that had nothing to look at, did not run on
+  anything;
+- `ok` with no leaf certificate (`not_after` null): `COMPLETED`/`UNVERIFIED` `tls_no_leaf`;
+- `not_after` at or before the run's observed time (the tool snapshot's `observed_at`
+  when there is one, else `now()`): `FAILED` `tls_certificate_expired`;
+- the chain does not verify: `FAILED` `tls_certificate_chain_invalid`;
+- the certificate does not name the host: `FAILED` `tls_certificate_san_mismatch`;
+- otherwise `COMPLETED`/`VERIFIED`.
+
+A `FAILED` reason carries `not_after` and, when the executor reported one, `code`
+(Node.js's error code, `A-Z 0-9 _`, at most 64 characters). A null value is left out,
+never written. `suite-0210-differential.test.ts` holds the live suite against frozen
+suite 0.20.0: without an observer every row and request is identical; with one, only
+the `tls_certificate` row differs.
+
 ## Tool description hygiene: what suite 0.17.0 no longer counts
 
 `tool_description_hygiene` (`hygiene.ts`) reports signals and never infers intent. Suite
@@ -782,10 +831,12 @@ boundaries character by character.
 
 ## What's out of scope in this implementation
 
-- **`tls_certificate`** (`checks.json`'s one check with `executor: "container"`) is
-  always `SKIPPED`/`UNVERIFIED` with a fixed reason, unconditionally, regardless of how
-  the rest of the run goes — it needs a TLS-terminating container executor this
-  fetch-based prober isn't. No fixture declares an expectation for it (see
+- **The TLS handshake behind `tls_certificate`** (`checks.json`'s one check with
+  `executor: "container"`). This fetch-based prober does not make it: it needs a
+  TLS-terminating container executor, which the caller supplies through
+  `ProbeInput.tlsObserveImpl` (see "TLS certificate" above). Without one the check is
+  `SKIPPED`/`UNVERIFIED` with a fixed reason, regardless of how the rest of the run
+  goes. No fixture declares an expectation for it (see
   `@mcpcheckup/fixtures`' README for the same note from the other side).
 - **`stdio` targets.** `ProbeTarget` includes a `stdio` variant (matching
   `AttestationPayload`'s own `StdioTarget`/`RemoteTarget` discriminated union), but this

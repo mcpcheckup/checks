@@ -238,7 +238,13 @@ const FROZEN_090_BLOBS: Record<string, string> = {
  *  (registry 0.19.0: registry_version is the only field that moves, still reached type-only with the registry passed
  *  in as input). auth.ts is not in this closure (the frozen probe.ts imports its own frozen copy) and no fixture's
  *  metadata document is an array, so the comparison this file makes is unchanged. suite-0200-differential.test.ts
- *  proves the change against suite 0.19.3's auth.ts. */
+ *  proves the change against suite 0.19.3's auth.ts.
+ *
+ *  Suite 0.21.0 (tls_certificate judged from a TLS observation the caller supplies through ProbeInput.tlsObserveImpl)
+ *  re-pins checks.json (registry 0.20.0: registry_version and tls_certificate's docs_version move) and types.ts (the
+ *  optional tlsObserveImpl field and its TlsObserveLike type), both still reached type-only, with the registry passed in
+ *  as input. Neither the frozen probe.ts nor these runs pass a TLS observer, so the comparison this file makes is
+ *  unchanged. suite-0210-differential.test.ts proves the change against suite 0.20.0. */
 const CLOSURE_090_BLOBS: Record<string, string> = {
   // Re-pinned for the attestation-schema v0.4 dispatch, and again for suite 0.14.0's v0.4 amendments and credential-shapes.ts; the frozen suites use only assertUnverifiedHasReason and type Assertion, both unchanged.
   'packages/attestation-schema/schema/attestation-payload-v0.1.json': 'afc710ab67f95d2559b87699dab7d46c2a10ed84',
@@ -258,12 +264,12 @@ const CLOSURE_090_BLOBS: Record<string, string> = {
   'packages/canonicalizer/src/errors.ts': 'cc3295b8b3e6f8c6c5f694137a418458956926a2',
   'packages/canonicalizer/src/index.ts': 'a5873c1742ec25f74ef3354490b46af9af097fe7',
   'packages/canonicalizer/src/projections.ts': 'd4fa9c9067ace15b893842696300b704980ef0ed',
-  'packages/checks/checks.json': 'b91171dbfab6aab5588a30648a5cdd1b7b4758f6', // registry 0.19.0 (suite 0.20.0, see above) — git hash-object packages/checks/checks.json
+  'packages/checks/checks.json': '4303593d0a4e8d858f08cc804ea3c065ea0fcc0a', // registry 0.20.0 (suite 0.21.0, see above) — git hash-object packages/checks/checks.json
   'packages/checks/src/fingerprint.ts': 'a523c95151b1bcae036c9c97f6c80d2c69b12470',
   // hygiene.ts is no longer in this closure: the frozen probe.ts imports its own frozen copy (TODO 1301).
   'packages/checks/src/latency.ts': '64947a43c414ded3590e599a7f08569391da6bef', // suite 0.16.0, reached from wire.ts (see above) — git hash-object packages/checks/src/latency.ts
   'packages/checks/src/registry.ts': '6f610be98235985b0a27d4cfac5ba805b6a3f51b', // suite 0.15.0 (type-only; see above) — git hash-object packages/checks/src/registry.ts
-  'packages/checks/src/types.ts': 'a5ad5a9faed20a67b72929945b644a295c1135b2', // suite 0.19.3 (type-only; see above) — git hash-object packages/checks/src/types.ts
+  'packages/checks/src/types.ts': '42b0e24efb2dd5ab7d17aa9c044e335c8adeeb66', // suite 0.21.0 (type-only; see above) — git hash-object packages/checks/src/types.ts
   'packages/checks/src/wire.ts': '4057b3771d2b4cdbd0822f02750daf5578811dba', // suite 0.19.3 (see above) — git hash-object packages/checks/src/wire.ts
   'packages/ssrf-guard/src/audit.ts': 'c2f08ab05e4bdb6425c5feba789d19e0c7293073',
   'packages/ssrf-guard/src/budget.ts': 'c920ff71d6e0477fd22ef79c0077973227cbb74f',

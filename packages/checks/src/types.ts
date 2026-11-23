@@ -69,6 +69,16 @@ export type FetchLike = (
   options?: FetchCallOptions,
 ) => Promise<Response>
 
+/** Suite 0.21.0 (tls_certificate): how this package learns about the
+ *  endpoint's TLS certificate. runProbe calls it once per remote run, with the
+ *  endpoint URL, before its first request, and reads the answer at the end of
+ *  the run (tls-certificate.ts). It should resolve to the TLS observer's
+ *  observation for that one URL; a rejection, a throw, or any other value means
+ *  there is none. This package opens no socket for it: the caller's
+ *  implementation (in production a TLS-terminating executor outside this
+ *  package) makes the connection and bounds its own time. */
+export type TlsObserveLike = (endpointUrl: string) => Promise<unknown>
+
 export type EvidenceProvenance = 'INDEPENDENTLY_OBSERVED' | 'SELF_ATTESTED' | 'STATICALLY_ANALYZED'
 
 export interface RemoteProbeTarget {
@@ -111,6 +121,10 @@ export interface ProbeInput {
   approvedBaseline?: ApprovedBaseline
   provenance: EvidenceProvenance
   registry: ChecksRegistry
+  /** Suite 0.21.0. Absent => nothing is called and tls_certificate is
+   *  SKIPPED/UNVERIFIED tls_certificate_out_of_scope, the row suites up to
+   *  0.20.0 always wrote. */
+  tlsObserveImpl?: TlsObserveLike
 }
 
 export interface ToolSnapshotEntry {
