@@ -1,6 +1,6 @@
 {
   "$schema": "https://mcpcheckup.com/schema/checks-registry-v0.1.json",
-  "registry_version": "0.20.0",
+  "registry_version": "0.20.1",
   "suite_id": "remote-baseline-v0.1",
   "generated_from": "PRD v1.4 §5.2 / UI §5.2.1 §5.2.2",
   "groups": [
@@ -63,7 +63,7 @@
       "explain": {
         "what_zh": "单次 run 内，我们发往该 endpoint 的请求从发出到收到响应头的耗时：中位数（p50）、第 95 百分位（p95），以及计时的请求数 n。",
         "what_en": "Within one run: the median (p50) and 95th-percentile (p95) time from sending a request to this endpoint to receiving its response headers, and how many requests were timed (n).",
-        "how_zh": "**不做判定。** VERIFIED 只表示测到了，不表示快：我们不设阈值，也不按速度给 server 排名。本轮中发往该 endpoint、收到 HTTP 回应的每个请求都计时，不论状态码；没收到回应的不计。计时从请求发出前开始，到收到响应头为止，不含我们自己的 DNS 校验，也不含响应体的下载。p50、p95 按最近秩取自 n 个计时请求；少于 20 个请求时，p95 就是其中最慢的一个。握手阶段就停在认证质询的运行不记录时间。一个计时请求都没有时，本项记 UNVERIFIED。",
+        "how_zh": "**不做判定。** VERIFIED 只表示测到了，不表示快：我们不设阈值，也不按速度给 server 排名。本轮中发往该 endpoint、收到 HTTP 回应的每个请求都计时，不论状态码；没收到回应的不计。计时从请求发出前开始，到收到响应头为止，不含我们自己的 DNS 校验，也不含响应体的下载。p50、p95 按最近秩取自 n 个计时请求；少于 20 个请求时，p95 就是其中最慢的一个。握手阶段就停在身份验证质询的运行不记录时间。一个计时请求都没有时，本项记 UNVERIFIED。",
         "how_en": "**No verdict is made.** VERIFIED means the time was measured, not that it was fast: we set no threshold and do not rank servers by speed. Every request to the endpoint in the run that got an HTTP response is timed, whatever its status; a request that got none is not. The timer runs from just before the request is sent until the response headers arrive, so our own DNS checks and the download of the body are not included. p50 and p95 are nearest-rank values over the n timed requests; with fewer than 20 requests, p95 is the slowest of them. A run that stops at an authentication challenge during the handshake records no time. With no timed request, this check is UNVERIFIED.",
         "cannot_zh": "这是我们探测节点看到的值，不代表你的用户看到的值。其中包含我们节点到你 endpoint 之间的网络、建立连接的时间，以及在我们自己 Worker 里的等待。",
         "cannot_en": "This is what our probe node observed, not what your users see. It includes the network between our node and your endpoint, setting up the connection, and any wait inside our own Worker."
@@ -183,17 +183,17 @@
     },
     {
       "n": 10, "check_id": "auth_metadata", "group": "sec", "docs_version": "v0.3.0",
-      "predicate_zh": "公开可观察的认证 metadata / challenge 结构合法",
+      "predicate_zh": "公开可观察的身份验证 metadata / challenge 结构合法",
       "predicate_en": "publicly observable auth metadata / challenge structure is legal",
       "failure_status": "OBSERVED_RISK",
       "no_credential_status": "UNVERIFIED",
       "requires_baseline": false,
       "explain": {
-        "what_zh": "无凭据时公开可观察到的认证 metadata / challenge 结构是否合法。",
+        "what_zh": "无凭据时公开可观察到的身份验证 metadata / challenge 结构是否合法。",
         "what_en": "Whether the publicly observable authentication metadata / challenge structure, seen without credentials, is structurally valid.",
         "how_zh": "结构不合法记 OBSERVED_RISK；完全无法观察时记 UNVERIFIED。",
         "how_en": "An invalid structure is OBSERVED_RISK; when it can't be observed at all, it's UNVERIFIED.",
-        "cannot_zh": "**不能说明认证强度。** 我们没有凭据，看不到认证真正的执行路径。",
+        "cannot_zh": "**不能说明身份验证强度。** 我们没有凭据，看不到身份验证真正的执行路径。",
         "cannot_en": "**This cannot tell you the strength of authentication.** We have no credentials, so we never see the real authentication path execute."
       }
     },

@@ -386,18 +386,30 @@ t('redirect_policy.how 不再写「所有请求都跟随」的旧说法，写的
 // itself (frozen/suite-0.19.3/checks.json).
 // Registry 0.20.0 (suite 0.21.0) moves tls_certificate alone (v0.2.0: it is judged from a TLS
 // observation when the caller supplies one, as latency_profile moved when it was first measured);
-// its text and every other value are registry 0.19.0's (frozen/suite-0.20.0/checks.json). A later
-// bump of any check updates these tables in the same change, deliberately.
-t('registry 0.20.0（suite 0.21.0）与 registry 0.19.0 的 checks.json 只差 registry_version 与 tls_certificate 的 docs_version（v0.2.0）：说明文字、预算与其余 14 项逐字相同', () => {
+// its text and every other value are registry 0.19.0's (frozen/suite-0.20.0/checks.json).
+// Registry 0.20.1 (suite stays 0.21.0, TODO 2589) moves no judgment and no docs_version: it swaps
+// the zh word 认证 for 身份验证 in the *_zh fields (and nothing else) of registry 0.20.0, and the
+// frozen suites keep the old word. A later bump of any check updates these tables in the same
+// change, deliberately.
+/** The zh word swap registry 0.20.1 made: only *_zh string values, at any depth. */
+function swapRenzheng<T>(value: T, key = ''): T {
+  if (typeof value === 'string') return (key.endsWith('_zh') ? value.replaceAll('认证', '身份验证') : value) as T
+  if (Array.isArray(value)) return value.map((v) => swapRenzheng(v, key)) as T
+  if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, swapRenzheng(v, k)])) as T
+  return value
+}
+t('registry 0.20.1（suite 0.21.0）与 registry 0.19.0 的 checks.json 只差 registry_version、tls_certificate 的 docs_version（v0.2.0）与 *_zh 里「认证」→「身份验证」：英文说明、预算与其余值逐字相同', () => {
   assert.equal(FROZEN_0190_REGISTRY.registry_version, '0.19.0')
-  assert.equal(CHECKS_REGISTRY.registry_version, '0.20.0')
+  assert.equal(CHECKS_REGISTRY.registry_version, '0.20.1')
   const tls = FROZEN_0190_REGISTRY.checks.find((c) => c.check_id === 'tls_certificate')!
   assert.equal(tls.docs_version, 'v0.1.0')
-  assert.deepStrictEqual(CHECKS_REGISTRY, {
+  assert.ok(JSON.stringify(FROZEN_0190_REGISTRY).includes('认证'), 'the frozen registry still says 认证 (it is frozen)')
+  assert.ok(!JSON.stringify(CHECKS_REGISTRY).includes('认证'), 'the live registry says 认证 nowhere')
+  assert.deepStrictEqual(CHECKS_REGISTRY, swapRenzheng({
     ...FROZEN_0190_REGISTRY,
-    registry_version: '0.20.0',
+    registry_version: '0.20.1',
     checks: FROZEN_0190_REGISTRY.checks.map((c) => (c.check_id === 'tls_certificate' ? { ...c, docs_version: 'v0.2.0' } : c)),
-  })
+  }))
   assert.deepStrictEqual(Object.keys(CHECKS_REGISTRY), Object.keys(FROZEN_0190_REGISTRY), 'no key added, dropped or moved')
   assert.deepStrictEqual(Object.keys(CHECKS_REGISTRY.checks.find((c) => c.check_id === 'tls_certificate')!), Object.keys(tls), 'docs_version stays where it was in the entry')
 })
@@ -492,7 +504,7 @@ t('latency_profile（v0.3.0）：predicate / what / how / cannot 逐字固定；
   assert.equal(def.explain.what_en, 'Within one run: the median (p50) and 95th-percentile (p95) time from sending a request to this endpoint to receiving its response headers, and how many requests were timed (n).')
   assert.equal(def.explain.what_zh, '单次 run 内，我们发往该 endpoint 的请求从发出到收到响应头的耗时：中位数（p50）、第 95 百分位（p95），以及计时的请求数 n。')
   assert.equal(def.explain.how_en, '**No verdict is made.** VERIFIED means the time was measured, not that it was fast: we set no threshold and do not rank servers by speed. Every request to the endpoint in the run that got an HTTP response is timed, whatever its status; a request that got none is not. The timer runs from just before the request is sent until the response headers arrive, so our own DNS checks and the download of the body are not included. p50 and p95 are nearest-rank values over the n timed requests; with fewer than 20 requests, p95 is the slowest of them. A run that stops at an authentication challenge during the handshake records no time. With no timed request, this check is UNVERIFIED.')
-  assert.equal(def.explain.how_zh, '**不做判定。** VERIFIED 只表示测到了，不表示快：我们不设阈值，也不按速度给 server 排名。本轮中发往该 endpoint、收到 HTTP 回应的每个请求都计时，不论状态码；没收到回应的不计。计时从请求发出前开始，到收到响应头为止，不含我们自己的 DNS 校验，也不含响应体的下载。p50、p95 按最近秩取自 n 个计时请求；少于 20 个请求时，p95 就是其中最慢的一个。握手阶段就停在认证质询的运行不记录时间。一个计时请求都没有时，本项记 UNVERIFIED。')
+  assert.equal(def.explain.how_zh, '**不做判定。** VERIFIED 只表示测到了，不表示快：我们不设阈值，也不按速度给 server 排名。本轮中发往该 endpoint、收到 HTTP 回应的每个请求都计时，不论状态码；没收到回应的不计。计时从请求发出前开始，到收到响应头为止，不含我们自己的 DNS 校验，也不含响应体的下载。p50、p95 按最近秩取自 n 个计时请求；少于 20 个请求时，p95 就是其中最慢的一个。握手阶段就停在身份验证质询的运行不记录时间。一个计时请求都没有时，本项记 UNVERIFIED。')
   assert.equal(def.explain.cannot_en, 'This is what our probe node observed, not what your users see. It includes the network between our node and your endpoint, setting up the connection, and any wait inside our own Worker.')
   assert.equal(def.explain.cannot_zh, '这是我们探测节点看到的值，不代表你的用户看到的值。其中包含我们节点到你 endpoint 之间的网络、建立连接的时间，以及在我们自己 Worker 里的等待。')
   const prev = FROZEN_0140_REGISTRY.checks.find((c) => c.check_id === 'latency_profile')!

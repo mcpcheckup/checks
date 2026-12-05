@@ -293,7 +293,7 @@ async function main() {
     },
     tools_list_challenge_after_failed_handshake: {
       en: 'tools/list was answered with a 401 and an authentication challenge. Because the handshake itself had already failed, this is recorded as a failure rather than as a credential gate.',
-      zh: 'tools/list 收到 401 和认证 challenge。由于握手本身已经失败，这里记为失败，而不是凭据门控。',
+      zh: 'tools/list 收到 401 和身份验证 challenge。由于握手本身已经失败，这里记为失败，而不是凭据门控。',
     },
     tools_list_not_jsonrpc: {
       en: 'We called tools/list. The server answered HTTP 503 with a body we could not read as a JSON-RPC message.',
@@ -444,7 +444,7 @@ async function main() {
     })
     const expected: Record<string, [string, string]> = {
       latency_not_recorded: ['Not measured: this run recorded no request latency.', '未测量：本轮没有记录请求延迟。'],
-      auth_no_challenge_observed: ['Not observed: the endpoint did not ask for credentials, so there was no auth challenge or metadata to check.', '未观察到：该端点没有要求凭据，因此没有可检查的认证质询或元数据。'],
+      auth_no_challenge_observed: ['Not observed: the endpoint did not ask for credentials, so there was no auth challenge or metadata to check.', '未观察到：该端点没有要求凭据，因此没有可检查的身份验证质询或元数据。'],
       error_shape_not_observed: ['Not observed: the request was rejected at the HTTP layer (401/403) before any protocol error was returned.', '未观察到：请求在 HTTP 层就被拒绝（401/403），没有返回任何协议层错误。'],
     }
     for (const [key, [en, zh]] of Object.entries(expected)) {
@@ -477,7 +477,7 @@ async function main() {
     }
     const expected: Record<string, [string, string]> = {
       latency_no_samples: ['Not measured: no request in this run got an HTTP response.', '未测量：本轮没有任何请求收到 HTTP 回应。'],
-      latency_not_signed_auth_gated: ['Not recorded: this run stopped at an authentication challenge during the handshake, and the signature of such a run does not cover response time.', '未记录：本轮在握手阶段停在认证质询处，这类运行的签名不涵盖响应时间。'],
+      latency_not_signed_auth_gated: ['Not recorded: this run stopped at an authentication challenge during the handshake, and the signature of such a run does not cover response time.', '未记录：本轮在握手阶段停在身份验证质询处，这类运行的签名不涵盖响应时间。'],
     }
     const touched = new Set<string>()
     const spy2 = new Proxy({} as Record<string, string | number>, {

@@ -79,7 +79,7 @@ export const REASON_MESSAGES: Record<string, { en: ReasonRenderer; zh: ReasonRen
   },
   tls_certificate_auth_gated_scope: {
     en: () => 'Not checked: this run stopped at an authentication challenge during the MCP handshake, and the signature of such a run does not cover the TLS certificate.',
-    zh: () => '未检查：本轮在 MCP 握手阶段停在认证质询处，这类运行的签名不涵盖 TLS 证书。',
+    zh: () => '未检查：本轮在 MCP 握手阶段停在身份验证质询处，这类运行的签名不涵盖 TLS 证书。',
   },
   tls_certificate_expired: {
     en: (p) => {
@@ -228,11 +228,11 @@ export const REASON_MESSAGES: Record<string, { en: ReasonRenderer; zh: ReasonRen
   },
   latency_not_signed_auth_gated: {
     en: () => 'Not recorded: this run stopped at an authentication challenge during the handshake, and the signature of such a run does not cover response time.',
-    zh: () => '未记录：本轮在握手阶段停在认证质询处，这类运行的签名不涵盖响应时间。',
+    zh: () => '未记录：本轮在握手阶段停在身份验证质询处，这类运行的签名不涵盖响应时间。',
   },
   auth_no_challenge_observed: {
     en: () => 'Not observed: the endpoint did not ask for credentials, so there was no auth challenge or metadata to check.',
-    zh: () => '未观察到：该端点没有要求凭据，因此没有可检查的认证质询或元数据。',
+    zh: () => '未观察到：该端点没有要求凭据，因此没有可检查的身份验证质询或元数据。',
   },
   error_shape_not_observed: {
     en: () => 'Not observed: the request was rejected at the HTTP layer (401/403) before any protocol error was returned.',
@@ -379,7 +379,7 @@ export const REASON_MESSAGES: Record<string, { en: ReasonRenderer; zh: ReasonRen
   },
   tools_list_challenge_after_failed_handshake: {
     en: () => 'tools/list was answered with a 401 and an authentication challenge. Because the handshake itself had already failed, this is recorded as a failure rather than as a credential gate.',
-    zh: () => 'tools/list 收到 401 和认证 challenge。由于握手本身已经失败，这里记为失败，而不是凭据门控。',
+    zh: () => 'tools/list 收到 401 和身份验证 challenge。由于握手本身已经失败，这里记为失败，而不是凭据门控。',
   },
   tools_list_not_jsonrpc: {
     en: (p) => `We called tools/list. The server answered HTTP ${requireParam(p, 'status')} with a body we could not read as a JSON-RPC message.`,
@@ -429,7 +429,7 @@ export const REASON_MESSAGES: Record<string, { en: ReasonRenderer; zh: ReasonRen
     en: (p) =>
       `This check requires credentials to complete — the server responded 401 with a "${requireParam(p, 'scheme')}" authentication challenge. We never send credentials of our own, so we can't verify what's behind it; this looks like a deliberate access-control choice, not a broken implementation.`,
     zh: (p) =>
-      `此检查需要凭据才能完成——服务端返回 401 并附带 "${requireParam(p, 'scheme')}" 认证 challenge。我们从不发送任何凭据，因此无法验证背后的行为；这看起来是有意的访问控制选择，不是实现故障。`,
+      `此检查需要凭据才能完成——服务端返回 401 并附带 "${requireParam(p, 'scheme')}" 身份验证 challenge。我们从不发送任何凭据，因此无法验证背后的行为；这看起来是有意的访问控制选择，不是实现故障。`,
   },
   // T86: why error_taxonomy and auth_metadata did not run — probe.ts withheld
   // the tools/call carrying its reserved tool name. Shared by both rows; no
