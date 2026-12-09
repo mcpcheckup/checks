@@ -27,7 +27,17 @@
  *
  * suite0130Remap reads the frozen suite's own result and the requests its run
  * sent, nothing from the implementation under test.
+ *
+ * normalizeFollowUpVersion (TODO 1207) is the one part that does read the
+ * implementation under test: it takes isCalendarDate from calendar-date.ts and
+ * the per-mode default from protocol.ts's offeredRevision. It is not a
+ * translation of the older suites alone, it rewrites a request on either side
+ * of a comparison, so it counts what it rewrites (followUpRewriteCount) and
+ * follow-up-rewrite-guard.test.ts asserts the count per fixture, against
+ * defaults written out literally there.
  */
+import { isCalendarDate } from './calendar-date.ts'
+import { offeredRevision } from './protocol.ts'
 import type { FetchLike, ProbeResult } from './types.ts'
 
 /** The legacy initialize offer of suites up to 0.12.0, and of suite 0.13.0. */
@@ -37,12 +47,58 @@ export const LEGACY_OFFER_0130 = '2025-11-25'
 export const MODERN_OFFER = '2026-07-28'
 
 /** One request as every differential's harness records it: [method, URL, the
- *  `name: value` header lines Headers iterates, body or null], JSON-encoded. */
+ *  `name: value` header lines Headers iterates, body or null], JSON-encoded,
+ *  with normalizeFollowUpVersion applied. */
 export function recordRequest(input: RequestInfo | URL, init?: RequestInit): string {
   const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
   const headers: string[] = []
   new Headers(init?.headers).forEach((value, key) => { headers.push(`${key}: ${value}`) })
-  return JSON.stringify([init?.method ?? 'GET', href, headers, typeof init?.body === 'string' ? init.body : null])
+  return normalizeFollowUpVersion(JSON.stringify([init?.method ?? 'GET', href, headers, typeof init?.body === 'string' ? init.body : null]))
+}
+
+/** TODO 1207: a tools/list or tools/call whose mcp-protocol-version is not a
+ *  calendar date (the server declared '', 'abc', ...) is recorded as carrying
+ *  the mode's default, which is what the live probe now sends; the frozen
+ *  suites sent the declared text. Applied by every harness to both sides of a
+ *  comparison, so a frozen run and the live run of the same input record the
+ *  same request, and nothing else about a request changes (a modern request's
+ *  _meta version moves with its header). What the live probe sends is pinned by
+ *  follow-up-version-header.test.ts, not by the differentials. */
+export function normalizeFollowUpVersion(record: string): string {
+  const out = rewriteFollowUpVersion(record)
+  if (out !== record) rewrites++
+  return out
+}
+
+let rewrites = 0
+/** How many requests normalizeFollowUpVersion has rewritten so far in this process. */
+export function followUpRewriteCount(): number {
+  return rewrites
+}
+
+function rewriteFollowUpVersion(record: string): string {
+  const [method, href, headers, body] = JSON.parse(record) as [string, string, string[], string | null]
+  const prefix = 'mcp-protocol-version: '
+  const at = headers.findIndex((h) => h.startsWith(prefix))
+  if (at < 0 || body === null) return record
+  const rpcMethod = methodOfBody(body)
+  if (rpcMethod !== 'tools/list' && rpcMethod !== 'tools/call') return record
+  const value = (headers[at] as string).slice(prefix.length)
+  if (isCalendarDate(value)) return record
+  const modern = headers.some((h) => h.startsWith('mcp-method: '))
+  const fallback = offeredRevision(modern ? 'modern' : 'legacy')
+  const nextHeaders = headers.slice()
+  nextHeaders[at] = prefix + fallback
+  let nextBody = body
+  if (modern) {
+    const parsed = JSON.parse(body) as { params?: { _meta?: Record<string, unknown> } }
+    const meta = parsed.params?._meta
+    if (meta && meta['io.modelcontextprotocol/protocolVersion'] === value) {
+      meta['io.modelcontextprotocol/protocolVersion'] = fallback
+      nextBody = JSON.stringify(parsed)
+    }
+  }
+  return JSON.stringify([method, href, nextHeaders, nextBody])
 }
 
 const methodOfBody = (body: unknown): unknown => {

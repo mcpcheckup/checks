@@ -54,6 +54,7 @@ import type { Suite0190Observed } from './suite-0190-remap.ts'
 import { runProbe as frozen0130RunProbe } from './frozen/suite-0.13.0/src/probe.ts'
 import { OtherHostDeclined } from './other-host-declined.ts'
 import { OtherHostDeclined as FrozenOtherHostDeclined } from './frozen/suite-0.13.0/src/other-host-declined.ts'
+import { normalizeFollowUpVersion } from './suite-0130-remap.ts'
 import { CHECKS_REGISTRY } from './registry.ts'
 import type { ApprovedBaseline, FetchLike, GuardSignals, ProbeResult } from './types.ts'
 
@@ -282,7 +283,7 @@ async function runOnce(probe: Probe, createHandler: () => (input: RequestInfo | 
     const method = init?.method ?? 'GET'
     const headers: string[] = []
     new Headers(init?.headers).forEach((value, key) => { headers.push(`${key}: ${value}`) })
-    requests.push(JSON.stringify([method, href, headers, typeof init?.body === 'string' ? init.body : null]))
+    requests.push(normalizeFollowUpVersion(JSON.stringify([method, href, headers, typeof init?.body === 'string' ? init.body : null])))
     if (v.throwAt && v.throwAt.position === position) { threw = true; throw v.throwAt.make() }
     for (const s of v.signalOn ?? []) if (s.position === position) onGuardSignal(s.signals)
     if (method === 'GET' && v.getRedirects && redirectsServed < v.getRedirects.hops) {

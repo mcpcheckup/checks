@@ -3,6 +3,7 @@ import { ProbeAborted, sendRequest } from './wire.ts'
 import type { ProbeContext, WireResponse } from './wire.ts'
 import type { FetchLike, ProbeBudget } from './types.ts'
 import { classifyCredentialChallenge } from './auth.ts'
+import { isCalendarDate } from './calendar-date.ts'
 
 const CLIENT_INFO = { name: 'mcp-checkup-prober', version: '0.1.0' }
 const MODERN_PROBE_VERSION = '2026-07-28'
@@ -17,6 +18,15 @@ const LEGACY_PROBE_VERSION = '2025-11-25'
  *  the offer protocolVersionDeclared answered. */
 export function offeredRevision(mode: HandshakeResult['mode']): string {
   return mode === 'modern' ? MODERN_PROBE_VERSION : LEGACY_PROBE_VERSION
+}
+
+/** The mcp-protocol-version a follow-up request (tools/list, tools/call) sends:
+ *  the version the server declared when that is a calendar date, otherwise the
+ *  mode's own default, as when the server declared nothing. A declared value is
+ *  third-party text (an empty string, 'abc', '2026-02-30'); none of those may
+ *  reach a request header. The recorded declared value is not changed. */
+function followUpVersion(declared: string | null, fallback: string): string {
+  return declared !== null && isCalendarDate(declared) ? declared : fallback
 }
 
 export interface ParsedJsonRpc {
@@ -498,14 +508,14 @@ export async function performToolsList(opts: {
 
   const sendPage = (params: Record<string, unknown>, pageBudget: ProbeBudget) =>
     handshake.mode === 'modern'
-      ? sendModern(fetchImpl, endpoint, pageBudget, ctx, 'tools/list', newId(), params, handshake.protocolVersionDeclared ?? MODERN_PROBE_VERSION)
+      ? sendModern(fetchImpl, endpoint, pageBudget, ctx, 'tools/list', newId(), params, followUpVersion(handshake.protocolVersionDeclared, MODERN_PROBE_VERSION))
       : sendRequest(
           fetchImpl,
           endpoint,
           {
             method: 'POST',
             headers: legacyHeaders({
-              'mcp-protocol-version': handshake.protocolVersionDeclared ?? LEGACY_PROBE_VERSION,
+              'mcp-protocol-version': followUpVersion(handshake.protocolVersionDeclared, LEGACY_PROBE_VERSION),
               ...(handshake.sessionId ? { 'mcp-session-id': handshake.sessionId } : {}),
             }),
             body: JSON.stringify({ jsonrpc: '2.0', id: newId(), method: 'tools/list', params }),
@@ -666,7 +676,7 @@ export async function performUnknownToolCall(opts: {
           'tools/call',
           newId(),
           { name: toolName, arguments: {} },
-          handshake.protocolVersionDeclared ?? MODERN_PROBE_VERSION,
+          followUpVersion(handshake.protocolVersionDeclared, MODERN_PROBE_VERSION),
           toolName,
         )
       : await sendRequest(
@@ -675,7 +685,7 @@ export async function performUnknownToolCall(opts: {
           {
             method: 'POST',
             headers: legacyHeaders({
-              'mcp-protocol-version': handshake.protocolVersionDeclared ?? LEGACY_PROBE_VERSION,
+              'mcp-protocol-version': followUpVersion(handshake.protocolVersionDeclared, LEGACY_PROBE_VERSION),
               ...(handshake.sessionId ? { 'mcp-session-id': handshake.sessionId } : {}),
             }),
             body: JSON.stringify({ jsonrpc: '2.0', id: newId(), method: 'tools/call', params: { name: toolName, arguments: {} } }),

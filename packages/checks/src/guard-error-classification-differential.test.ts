@@ -67,7 +67,7 @@ import { FIXTURE_CORPUS } from '@mcpcheckup/fixtures'
 import { runProbe } from './probe.ts'
 import { runProbe as frozen080RunProbe } from './frozen/suite-0.8.0/probe.ts'
 import { recordToolsCallStatus, suite0120Remap } from './suite-0120-remap.ts'
-import { offerAsLive, offerSubstitutionProblem, suite0130Remap } from './suite-0130-remap.ts'
+import { offerAsLive, offerSubstitutionProblem, normalizeFollowUpVersion, suite0130Remap } from './suite-0130-remap.ts'
 // Suite 0.14.0: the live result's authObservation is set aside before every comparison with the frozen result
 // (suite-0140-remap.ts); suite-0140-differential.test.ts proves that key against frozen 0.13.0.
 import { withoutAuthObservation } from './suite-0140-remap.ts'
@@ -408,7 +408,7 @@ async function runOnce(probe: Probe, createHandler: () => (input: RequestInfo | 
     const method = init?.method ?? 'GET'
     const headers: string[] = []
     new Headers(init?.headers).forEach((value, key) => { headers.push(`${key}: ${value}`) })
-    requests.push(JSON.stringify([method, href, headers, typeof init?.body === 'string' ? init.body : null]))
+    requests.push(normalizeFollowUpVersion(JSON.stringify([method, href, headers, typeof init?.body === 'string' ? init.body : null])))
     if (v.throwAt && v.throwAt.position === position) { threw = true; throw v.throwAt.make() }
     for (const s of v.signalOn ?? []) if (s.position === position) onGuardSignal(s.signals)
     if (method === 'GET' && v.getRedirects && redirectsServed < v.getRedirects.hops) {
