@@ -217,19 +217,24 @@ await t('the tagged graph runs the frozen wire.ts and the live graph does not: o
 })
 
 // ---------------------------------------------------------------------------
-// Out of budget, measured: a target that takes 450 ms per request against a
-// 600 ms budget. The fetchImpl ignores the 4th argument on purpose (as every
-// fixture does), so what bounds the new run is sendRequest's own timer. The
-// 150 ms between one request and the budget absorbs timer granularity (about
-// 15 ms on Windows); each graph gets one unmeasured warm-up run first.
+// Out of budget, measured: a slow target against a short budget. The fetchImpl
+// ignores the 4th argument on purpose (as every fixture does), so what bounds
+// the new run is sendRequest's own timer; each graph gets one unmeasured
+// warm-up run first. The two-request case needs its first request to end inside
+// the budget on both sides (so 0.7.0's pre-request check lets the second one
+// start) and its second to end well past it: 1,000 ms per request against
+// 1,600 ms leaves 600 ms for load to stretch the first request (CI measured
+// 669 ms for a 450 ms request under load, TODO 2824). The first-request case
+// only gets later under load, so it keeps the 600 ms budget.
 // ---------------------------------------------------------------------------
 
 const SLOW_BUDGET: ProbeBudget = { ...DEFAULT_PROBE_BUDGET, maxDurationMs: 600 }
-const REQUEST_MS = 450
+const TWO_REQUEST_BUDGET: ProbeBudget = { ...DEFAULT_PROBE_BUDGET, maxDurationMs: 1_600 }
+const REQUEST_MS = 1_000
 /** Timer lateness allowed on top of the budget (event-loop scheduling only). */
 const SLACK_MS = 150
 
-async function slowRun(probe: Probe, requestMs: number): Promise<{ result: ProbeResult; elapsedMs: number; requests: number }> {
+async function slowRun(probe: Probe, requestMs: number, budget: ProbeBudget = SLOW_BUDGET): Promise<{ result: ProbeResult; elapsedMs: number; requests: number }> {
   const handler = modernBaselineClean.createHandler()
   let requests = 0
   const fetchImpl: FetchLike = async (input, init) => {
@@ -242,7 +247,7 @@ async function slowRun(probe: Probe, requestMs: number): Promise<{ result: Probe
   const result = await probe({
     target: { slug: 'example/notes-mcp', transport: 'remote', endpointUrl: ENDPOINT },
     fetchImpl,
-    budget: SLOW_BUDGET,
+    budget,
     now: () => '2026-09-23T00:00:00.000Z',
     newId: () => `probe-${++seq}`,
     provenance: 'INDEPENDENTLY_OBSERVED',
@@ -257,12 +262,12 @@ const DURATION = `probe_budget_exhausted_duration`
 await slowRun(oldRunProbe, 1)
 await slowRun(runProbe, 1)
 
-await t(`slow target, two ${REQUEST_MS} ms requests fit the old pre-request check: 0.7.0 lets the second one finish at ≈ ${2 * REQUEST_MS} ms, past the ${SLOW_BUDGET.maxDurationMs} ms budget; the new wire.ts stops at the budget`, async () => {
-  const old = await slowRun(oldRunProbe, REQUEST_MS)
-  const now = await slowRun(runProbe, REQUEST_MS)
-  console.log(`       timings: 0.7.0 ${old.elapsedMs.toFixed(0)} ms (${old.requests} requests), new ${now.elapsedMs.toFixed(0)} ms (${now.requests} requests), budget ${SLOW_BUDGET.maxDurationMs} ms`)
+await t(`slow target, two ${REQUEST_MS} ms requests fit the old pre-request check: 0.7.0 lets the second one finish at ≈ ${2 * REQUEST_MS} ms, past the ${TWO_REQUEST_BUDGET.maxDurationMs} ms budget; the new wire.ts stops at the budget`, async () => {
+  const old = await slowRun(oldRunProbe, REQUEST_MS, TWO_REQUEST_BUDGET)
+  const now = await slowRun(runProbe, REQUEST_MS, TWO_REQUEST_BUDGET)
+  console.log(`       timings: 0.7.0 ${old.elapsedMs.toFixed(0)} ms (${old.requests} requests), new ${now.elapsedMs.toFixed(0)} ms (${now.requests} requests), budget ${TWO_REQUEST_BUDGET.maxDurationMs} ms`)
   assert.ok(old.elapsedMs >= 2 * REQUEST_MS - 5, `0.7.0 should have let the second request run to completion (${old.elapsedMs} ms)`)
-  assert.ok(now.elapsedMs <= SLOW_BUDGET.maxDurationMs + SLACK_MS, `new wire.ts overran the budget: ${now.elapsedMs} ms`)
+  assert.ok(now.elapsedMs <= TWO_REQUEST_BUDGET.maxDurationMs + SLACK_MS, `new wire.ts overran the budget: ${now.elapsedMs} ms`)
   // Same two requests are started by both; only the new one cuts the second.
   assert.equal(now.requests, 2)
   assert.equal(old.requests, 2)
@@ -285,7 +290,7 @@ await t(`slow target, two ${REQUEST_MS} ms requests fit the old pre-request chec
   const cascaded = ['tools_list', 'toolset_fingerprint', 'schema_fingerprint', 'tool_description_hygiene', 'toolset_unchanged_vs_approved', 'schema_unchanged_vs_approved', 'error_taxonomy', 'auth_metadata', 'redirect_policy']
   for (const id of cascaded) assert.equal(n[id], `SKIPPED/UNVERIFIED ${DURATION}`, `new ${id}`)
   for (const a of now.result.assertions) {
-    if (cascaded.includes(a.check_id)) assert.deepStrictEqual(a.reason, { key: DURATION, params: { maxDurationMs: SLOW_BUDGET.maxDurationMs } })
+    if (cascaded.includes(a.check_id)) assert.deepStrictEqual(a.reason, { key: DURATION, params: { maxDurationMs: TWO_REQUEST_BUDGET.maxDurationMs } })
   }
   assert.equal(now.result.toolSnapshot, undefined, 'a tools/list cut at the deadline yields no snapshot')
 })

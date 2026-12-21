@@ -618,6 +618,9 @@ const C_VARIANTS: [string, Variant][] = [
   ...[2, 3, 4, 5].map((maxRequests): [string, Variant] => [`maxRequests=${maxRequests}`, { budget: { ...DEFAULT_PROBE_BUDGET, maxRequests } }]),
   ['baseline mismatch', { budget: DEFAULT_PROBE_BUDGET, approvedBaseline: { toolset_fingerprint: 'sha256:0', schema_fingerprint: 'sha256:0' } }],
 ]
+// The >1,000-tool cases test paging, not the duration budget: under CPU load the 10 s maxDurationMs cut the two
+// sides at different requests (TODO 2830). Both sides get the same wider deadline.
+const C_BIG_VARIANT: [string, Variant] = ['default, maxDurationMs 120,000', { budget: { ...DEFAULT_PROBE_BUDGET, maxDurationMs: 120_000 } }]
 
 let violationsC = 0
 const failuresC: string[] = []
@@ -627,7 +630,7 @@ let totalC = 0
 for (const spec of pagedSpecs()) {
   const big = spec.pages.flat().length > 1000
   for (const mode of big ? ['modern' as const] : ['modern' as const, 'legacy' as const]) {
-    for (const [vlabel, v] of big ? C_VARIANTS.slice(0, 1) : C_VARIANTS) {
+    for (const [vlabel, v] of big ? [C_BIG_VARIANT] : C_VARIANTS) {
       totalC++
       const id = `C ${mode} / ${spec.label} / ${vlabel}`
       try {
