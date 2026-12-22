@@ -4,6 +4,7 @@ import type { ProbeContext } from './wire.ts'
 import type { FetchLike } from './types.ts'
 import { BudgetExceeded, SsrfBlocked } from '@mcpcheckup/ssrf-guard'
 import type { ProbeBudget } from '@mcpcheckup/ssrf-guard'
+import { withVirtualClock } from './virtual-clock.ts'
 
 let pass = 0, fail = 0
 async function t(name: string, fn: () => void | Promise<void>) {
@@ -588,39 +589,45 @@ await t('对照：同一个 DNS 变化信号在截止时间之前报告，照常
 })
 
 await t('离截止时间只剩 1–5 ms 时 fetchImpl 自己失败：错误原样上抛——「时间预算用完」只由 wire.ts 自己的计时器触发，不看时钟离截止还有多近（review R1 B1）', async () => {
-  // The ctx starts with ample time, so the request certainly starts; fetchImpl
-  // then spins until exactly k ms remain and throws. Nothing can interleave
-  // with that synchronous spin, and the rejection settles in microtasks before
-  // our timer's macrotask could run — so every case really settles with ≤ k ms
-  // left, on any runner.
-  let calls = 0
-  let ctx = ctxWithLeft(50)
-  const leftAtThrow: number[] = []
-  const throwing = (err: unknown, k: number): FetchLike => async () => {
-    calls++
-    busyUntil(deadlineOf(ctx) - k)
-    leftAtThrow.push(deadlineOf(ctx) - Date.now())
-    throw err
-  }
-  const errors: unknown[] = [
-    new TypeError('socket hang up'),
-    new SsrfBlocked('PRIVATE_USE', '10.0.0.1 is private-use'),
-    new BudgetExceeded('MAX_REDIRECTS', 'probe exceeded its 3-redirect budget'),
-    new BudgetExceeded('MAX_DURATION', 'probe exceeded its 3ms wall-clock budget'),
-    new Error('trial probe declined to fetch "evil.example.com"'),
-  ]
-  for (const leftMs of [1, 3, 5]) {
-    for (const err of errors) {
-      ctx = ctxWithLeft(50)
-      await assert.rejects(
-        () => sendRequest(throwing(err, leftMs), 'https://example.com/a', {}, BUDGET, ctx),
-        (e: unknown) => e === err,
-        `剩 ${leftMs} ms 时 ${(err as Error).name}: ${(err as Error).message} 必须原样上抛，不得改写成 MAX_DURATION`,
-      )
+  // Run under a virtual clock (virtual-clock.ts, TODO 2830): Date.now() is
+  // frozen except where fetchImpl moves it, so "k ms left when the request
+  // fails" is exact on any runner. (On real time, a runner stall of more than
+  // the 50 ms the ctx starts with, between building the ctx and the pre-request
+  // check, turned the case into a pre-request MAX_DURATION: CI run 2026-12-22
+  // 01:08Z, "剩 5 ms".) The rejection still settles in microtasks, before the
+  // fake timer's idle turn, so the timer cannot be what ends the step — exactly
+  // the situation the spin used to construct.
+  await withVirtualClock(async (clock) => {
+    let calls = 0
+    let ctx = ctxWithLeft(50)
+    const leftAtThrow: number[] = []
+    const throwing = (err: unknown, k: number): FetchLike => async () => {
+      calls++
+      clock.advanceTo(deadlineOf(ctx) - k)
+      leftAtThrow.push(deadlineOf(ctx) - Date.now())
+      throw err
     }
-  }
-  assert.equal(calls, 15, '前提：每一次都真的发出了请求，失败发生在请求之后，不是被请求前检查拦下')
-  assert.ok(leftAtThrow.every((l, i) => l <= [1, 3, 5][Math.floor(i / 5)]!), `前提：每次抛出时剩余时间都 ≤ k：${leftAtThrow.join(',')}`)
+    const errors: unknown[] = [
+      new TypeError('socket hang up'),
+      new SsrfBlocked('PRIVATE_USE', '10.0.0.1 is private-use'),
+      new BudgetExceeded('MAX_REDIRECTS', 'probe exceeded its 3-redirect budget'),
+      new BudgetExceeded('MAX_DURATION', 'probe exceeded its 3ms wall-clock budget'),
+      new Error('trial probe declined to fetch "evil.example.com"'),
+    ]
+    for (const leftMs of [1, 3, 5]) {
+      for (const err of errors) {
+        ctx = ctxWithLeft(50)
+        await assert.rejects(
+          () => sendRequest(throwing(err, leftMs), 'https://example.com/a', {}, BUDGET, ctx),
+          (e: unknown) => e === err,
+          `剩 ${leftMs} ms 时 ${(err as Error).name}: ${(err as Error).message} 必须原样上抛，不得改写成 MAX_DURATION`,
+        )
+      }
+    }
+    assert.equal(calls, 15, '前提：每一次都真的发出了请求，失败发生在请求之后，不是被请求前检查拦下')
+    assert.deepStrictEqual(leftAtThrow, [1, 3, 5].flatMap((k) => errors.map(() => k)), '前提：每次抛出时剩余时间恰为 k')
+    assert.equal(clock.pending(), 0, '前提：每次的计时器都已清掉')
+  })
 })
 
 await t('不按错误名泛化：离截止时间还远时，即使 fetchImpl 抛的是 BudgetExceeded(MAX_DURATION) 或 TimeoutError，也原样上抛、不改写', async () => {

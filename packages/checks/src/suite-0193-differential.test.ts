@@ -47,6 +47,7 @@ import { runProbe } from './probe.ts'
 import { OtherHostDeclined } from './other-host-declined.ts'
 import { recordRequest } from './suite-0130-remap.ts'
 import { CHECKS_REGISTRY } from './registry.ts'
+import { withVirtualClock } from './virtual-clock.ts'
 import type { ApprovedBaseline, FetchLike, GuardSignals, ProbeResult } from './types.ts'
 
 let pass = 0, fail = 0
@@ -238,21 +239,27 @@ function note(r: Run) {
 }
 
 // ---------------------------------------------------------------------------
-// C: out of budget, as wire-budget-differential.test.ts measures it.
+// C: out of budget, as wire-budget-differential.test.ts measures it: both
+// sides replayed on a virtual clock (virtual-clock.ts, TODO 2830), so the
+// 450 ms request, wire.ts's 600 ms timer and the deadline share one timeline
+// and a loaded runner cannot stretch the first request past the budget (CI,
+// TODO 2830 (2): the new side hit the budget after its first request).
 // ---------------------------------------------------------------------------
 
 const SLOW_BUDGET: ProbeBudget = { ...DEFAULT_PROBE_BUDGET, maxDurationMs: 600 }
 
 async function slowRun(probe: Probe, requestMs: number): Promise<Run> {
-  const handler = modernBaselineClean.createHandler()
-  const requests: string[] = []
-  const fetchImpl: FetchLike = async (input, init) => {
-    requests.push(recordRequest(input, init))
-    await new Promise((r) => setTimeout(r, requestMs))
-    return handler(input, init)
-  }
-  const result = await probeWith(probe, fetchImpl, SLOW_BUDGET)
-  return { result, requests, traffic: requests }
+  return withVirtualClock(async () => {
+    const handler = modernBaselineClean.createHandler()
+    const requests: string[] = []
+    const fetchImpl: FetchLike = async (input, init) => {
+      requests.push(recordRequest(input, init))
+      await new Promise((r) => setTimeout(r, requestMs))
+      return handler(input, init)
+    }
+    const result = await probeWith(probe, fetchImpl, SLOW_BUDGET)
+    return { result, requests, traffic: requests }
+  })
 }
 
 for (const requestMs of [450, 800]) {
@@ -271,10 +278,16 @@ const ALLOW: RateLimitDecision = { allowed: true, scope: [] }
 const PUBLIC: ResolvedAddress[] = [{ ip: '93.184.216.34', family: 4 }]
 /** The production FetchLike's GUARDED_FETCH_GRACE_MS. */
 const GRACE_MS = 500
+/** The two exception scenarios need a deadline close enough to wait for (they sleep until it passes). */
 const G_BUDGET: ProbeBudget = { ...DEFAULT_PROBE_BUDGET, maxDurationMs: 400 }
 const sleepUntil = (atMs: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, atMs - Date.now())))
 
 interface GuardScenario {
+  /** The run's budget, when the scenario must stay inside it: the real guardedFetch and its native timers cannot run
+   *  on the virtual clock, so "nothing late" is made load-proof by a budget (DEFAULT_PROBE_BUDGET, 10 s) that is
+   *  large against the run's few requests (TODO 2830), not by a faked clock. Such a scenario has nothing abandoned
+   *  to wait for. Default: G_BUDGET. */
+  budget?: ProbeBudget
   /** Before the pre-send lookup of request n (1-based) returns. */
   lookup?: (n: number, deadline: number) => Promise<void>
   /** Request n's response body, if not the fixture's own. */
@@ -282,6 +295,7 @@ interface GuardScenario {
 }
 
 async function guardRun(probe: Probe, s: GuardScenario): Promise<Run> {
+  const budget = s.budget ?? G_BUDGET
   const handler = modernBaselineClean.createHandler()
   const requests: string[] = []
   const sent: { request: number; at: number; signal: AbortSignal; done: boolean; abortedAt?: number; abortedBy?: string; readsAtAbort?: number; reads: () => number }[] = []
@@ -320,7 +334,7 @@ async function guardRun(probe: Probe, s: GuardScenario): Promise<Run> {
     const headers: Record<string, string> = { 'user-agent': 'suite-0193-differential' }
     new Headers(init?.headers).forEach((value, key) => { headers[key] = value })
     const body = typeof init?.body === 'string' ? init.body : undefined
-    const call = guardedFetch(href, { ...G_BUDGET, maxDurationMs: Math.min(G_BUDGET.maxDurationMs, options.timeoutMs) + GRACE_MS }, ALLOW, {
+    const call = guardedFetch(href, { ...budget, maxDurationMs: Math.min(budget.maxDurationMs, options.timeoutMs) + GRACE_MS }, ALLOW, {
       callerIdentifier: 'suite-0193-differential',
       method: (init?.method?.toUpperCase() ?? 'GET') as 'GET' | 'POST',
       headers,
@@ -336,9 +350,9 @@ async function guardRun(probe: Probe, s: GuardScenario): Promise<Run> {
     pending.push(call.catch(() => {}))
     return call.then(({ result }) => new Response([204, 205, 304].includes(result.status) ? null : (result.bytes as BodyInit), { status: result.status, headers: result.headers }))
   }
-  const result = await probeWith(probe, fetchImpl, G_BUDGET)
+  const result = await probeWith(probe, fetchImpl, budget)
   // Let every abandoned call finish (old side: up to the deadline plus the grace).
-  await sleepUntil(deadline + GRACE_MS + 150)
+  if (s.budget === undefined) await sleepUntil(deadline + GRACE_MS + 150)
   await Promise.all(pending)
   const traffic = sent.map((e) => {
     const when = e.at <= deadline ? 'sent before the deadline' : 'sent after the deadline'
@@ -375,7 +389,7 @@ const oneChunkThenHang = (signal: AbortSignal, onRead: () => void) => {
 }
 
 const GUARD_SCENARIOS: [string, GuardScenario][] = [
-  ['G in budget, nothing late', {}],
+  ['G in budget, nothing late', { budget: DEFAULT_PROBE_BUDGET }],
   ['G (i) the DoH answer for request 2 arrives after the deadline', { lookup: async (n, deadline) => { if (n === 2) await sleepUntil(deadline + 100) } }],
   ['G (ii) request 2\'s body sends one chunk and then hangs', { body: (n, signal, onRead) => (n === 2 ? oneChunkThenHang(signal, onRead) : undefined) }],
 ]

@@ -49,6 +49,7 @@ import { runProbe } from './probe.ts'
 import { runProbe as frozen060RunProbe } from './frozen/suite-0.6.0/probe.ts'
 import { CHECKS_REGISTRY } from './registry.ts'
 import { latency0160Remap } from './suite-0160-remap.ts'
+import { withVirtualClock } from './virtual-clock.ts'
 import type { ApprovedBaseline, FetchLike, GuardSignals, ProbeResult } from './types.ts'
 
 let pass = 0, fail = 0
@@ -217,43 +218,48 @@ await t('the tagged graph runs the frozen wire.ts and the live graph does not: o
 })
 
 // ---------------------------------------------------------------------------
-// Out of budget, measured: a slow target against a short budget. The fetchImpl
+// Out of budget: a slow target against a short budget. The fetchImpl
 // ignores the 4th argument on purpose (as every fixture does), so what bounds
-// the new run is sendRequest's own timer; each graph gets one unmeasured
-// warm-up run first. The two-request case needs its first request to end inside
-// the budget on both sides (so 0.7.0's pre-request check lets the second one
-// start) and its second to end well past it: 1,000 ms per request against
-// 1,600 ms leaves 600 ms for load to stretch the first request (CI measured
-// 669 ms for a 450 ms request under load, TODO 2824). The first-request case
-// only gets later under load, so it keeps the 600 ms budget.
+// the new run is sendRequest's own timer. Each run is replayed on a VIRTUAL
+// clock (virtual-clock.ts, TODO 2830): the fetchImpl's delay, wire.ts's timer
+// and every Date.now() read (probe.ts, both wire.ts versions) share it, so a
+// run's elapsed time and request count are exact and cannot be stretched by a
+// loaded runner (before this, a 1,000 ms request that took 1,600 ms on a
+// runner made the new side start no second request: CI 2026-12-22, `1 == 2`
+// at :272, after the budget had already been widened once, TODO 2824). The
+// two-request case needs its first request to end inside the budget on both
+// sides (so 0.7.0's pre-request check lets the second one start) and its second
+// to end well past it: 1,000 ms per request against a 1,600 ms budget.
 // ---------------------------------------------------------------------------
 
 const SLOW_BUDGET: ProbeBudget = { ...DEFAULT_PROBE_BUDGET, maxDurationMs: 600 }
 const TWO_REQUEST_BUDGET: ProbeBudget = { ...DEFAULT_PROBE_BUDGET, maxDurationMs: 1_600 }
 const REQUEST_MS = 1_000
-/** Timer lateness allowed on top of the budget (event-loop scheduling only). */
-const SLACK_MS = 150
+/** Timer lateness allowed on top of the budget: none on the virtual clock (the timer fires at its due time). */
+const SLACK_MS = 0
 
 async function slowRun(probe: Probe, requestMs: number, budget: ProbeBudget = SLOW_BUDGET): Promise<{ result: ProbeResult; elapsedMs: number; requests: number }> {
-  const handler = modernBaselineClean.createHandler()
-  let requests = 0
-  const fetchImpl: FetchLike = async (input, init) => {
-    requests++
-    await new Promise((r) => setTimeout(r, requestMs))
-    return handler(input, init)
-  }
-  let seq = 0
-  const begin = performance.now()
-  const result = await probe({
-    target: { slug: 'example/notes-mcp', transport: 'remote', endpointUrl: ENDPOINT },
-    fetchImpl,
-    budget,
-    now: () => '2026-09-23T00:00:00.000Z',
-    newId: () => `probe-${++seq}`,
-    provenance: 'INDEPENDENTLY_OBSERVED',
-    registry: CHECKS_REGISTRY,
+  return withVirtualClock(async (clock) => {
+    const handler = modernBaselineClean.createHandler()
+    let requests = 0
+    const fetchImpl: FetchLike = async (input, init) => {
+      requests++
+      await new Promise((r) => setTimeout(r, requestMs))
+      return handler(input, init)
+    }
+    let seq = 0
+    const begin = clock.now()
+    const result = await probe({
+      target: { slug: 'example/notes-mcp', transport: 'remote', endpointUrl: ENDPOINT },
+      fetchImpl,
+      budget,
+      now: () => '2026-09-23T00:00:00.000Z',
+      newId: () => `probe-${++seq}`,
+      provenance: 'INDEPENDENTLY_OBSERVED',
+      registry: CHECKS_REGISTRY,
+    })
+    return { result, elapsedMs: clock.now() - begin, requests }
   })
-  return { result, elapsedMs: performance.now() - begin, requests }
 }
 
 const statusOf = (r: ProbeResult) => Object.fromEntries(r.assertions.map((a) => [a.check_id, `${a.execution_status}/${a.assertion_status}${a.reason ? ` ${a.reason.key}` : ''}`]))
