@@ -95,6 +95,7 @@ const ALLOWED_PAYLOAD_TYPES = Object.freeze([
   'application/vnd.mcpcheckup.attestation+json;version=0.2',
   'application/vnd.mcpcheckup.attestation+json;version=0.3',
   'application/vnd.mcpcheckup.attestation+json;version=0.4',
+  'application/vnd.mcpcheckup.attestation+json;version=0.5',
 ])
 
 // DER prefix of an Ed25519 SubjectPublicKeyInfo; the 32 key bytes follow it.

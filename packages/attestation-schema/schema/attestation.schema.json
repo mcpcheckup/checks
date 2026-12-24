@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://mcpcheckup.com/schema/attestation-payload-v0.4.json",
-  "description": "The content that goes inside a DSSE envelope's `payload` field (base64-decoded, UTF-8-decoded, then parsed as JSON) for payloadType 'application/vnd.mcpcheckup.attestation+json;version=0.4'. Every property except auth_observation is required so that no field can be silently omitted; nullable fields use an explicit null rather than an absent key, so 'we recorded nothing here' and 'we forgot to ask' are never confused with each other. auth_observation is the one key whose presence is itself the information: it is present exactly when coverage is 'auth_gated' (see the second `allOf` entry), so a 'full' payload carries exactly the v0.3 fields, under the same constraints, plus coverage and run_id.",
+  "$id": "https://mcpcheckup.com/schema/attestation-payload-v0.5.json",
+  "description": "The content that goes inside a DSSE envelope's `payload` field (base64-decoded, UTF-8-decoded, then parsed as JSON) for payloadType 'application/vnd.mcpcheckup.attestation+json;version=0.5'. Every property except auth_observation is required so that no field can be silently omitted; nullable fields use an explicit null rather than an absent key, so 'we recorded nothing here' and 'we forgot to ask' are never confused with each other. auth_observation is the one key whose presence is itself the information: it is present exactly when coverage is 'auth_gated' (see the second `allOf` entry), so a 'full' payload carries exactly the v0.3 fields plus coverage and run_id, under v0.3's constraints and one more that binds both coverages: no assertion carries the reason key tls_certificate_auth_gated_scope (the third `allOf` entry).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -148,7 +148,7 @@
       }
     },
     {
-      "description": "protocol_revision, toolset_fingerprint, schema_fingerprint, auth_observation and the assertions all track coverage. 'auth_gated' requires auth_observation, requires both fingerprints to be null, leaves protocol_revision a date or null, requires every assertion whose check_id is not reachability, redirect_policy, transport_type or auth_metadata to be UNVERIFIED with a non-null unverified_reason, and is only possible for a remote target, since an HTTP 401 challenge needs an HTTP endpoint. 'full' keeps v0.3's rules exactly: protocol_revision and both fingerprints are strings and auth_observation is absent.",
+      "description": "protocol_revision, toolset_fingerprint, schema_fingerprint, auth_observation and the assertions all track coverage. 'auth_gated' requires auth_observation, requires both fingerprints to be null, leaves protocol_revision a date or null, requires every assertion whose check_id is not reachability, redirect_policy, transport_type, auth_metadata or tls_certificate to be UNVERIFIED with a non-null unverified_reason (v0.4 listed the first four only: from v0.5 on a tls_certificate assertion under 'auth_gated' has whatever status its own observation gives it), and is only possible for a remote target, since an HTTP 401 challenge needs an HTTP endpoint. 'full' keeps v0.3's rules for these: protocol_revision and both fingerprints are strings and auth_observation is absent. The third `allOf` entry, which forbids one reason key, binds a 'full' payload too.",
       "if": {
         "type": "object",
         "properties": { "coverage": { "const": "auth_gated" } },
@@ -167,7 +167,7 @@
             "items": {
               "if": {
                 "type": "object",
-                "properties": { "check_id": { "not": { "enum": ["reachability", "redirect_policy", "transport_type", "auth_metadata"] } } },
+                "properties": { "check_id": { "not": { "enum": ["reachability", "redirect_policy", "transport_type", "auth_metadata", "tls_certificate"] } } },
                 "required": ["check_id"]
               },
               "then": {
@@ -186,6 +186,24 @@
           "toolset_fingerprint": { "type": "string" },
           "schema_fingerprint": { "type": "string" },
           "auth_observation": false
+        }
+      }
+    },
+    {
+      "description": "No assertion carries the reason key tls_certificate_auth_gated_scope, in reason or in unverified_reason, under either coverage. A v0.4 'auth_gated' payload had to carry tls_certificate as UNVERIFIED: suites 0.14.0 to 0.20.0 gave tls_certificate_out_of_scope as the reason, and from suite 0.21.0 a run supplied with a TLS observer gave tls_certificate_auth_gated_scope. v0.5 lets such a payload carry tls_certificate with whatever status its own observation gives it (the entry above), so tls_certificate_auth_gated_scope is retired.",
+      "not": {
+        "type": "object",
+        "required": ["assertions"],
+        "properties": {
+          "assertions": {
+            "type": "array",
+            "contains": {
+              "anyOf": [
+                { "type": "object", "required": ["reason"], "properties": { "reason": { "type": "object", "required": ["key"], "properties": { "key": { "const": "tls_certificate_auth_gated_scope" } } } } },
+                { "type": "object", "required": ["unverified_reason"], "properties": { "unverified_reason": { "type": "object", "required": ["key"], "properties": { "key": { "const": "tls_certificate_auth_gated_scope" } } } } }
+              ]
+            }
+          }
         }
       }
     }

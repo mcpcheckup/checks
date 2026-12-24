@@ -31,7 +31,7 @@ const ts = await compile(schema, 'AttestationPayload', {
   // properly identified JSON Schema) — so the root type specifically needs this
   // override, or it would come out named after the $id URL.
   customName: (schema, keyNameFromDefinition) =>
-    schema.$id === 'https://mcpcheckup.com/schema/attestation-payload-v0.4.json' ? 'AttestationPayload' : undefined,
+    schema.$id === 'https://mcpcheckup.com/schema/attestation-payload-v0.5.json' ? 'AttestationPayload' : undefined,
 })
 
 writeFileSync(outPath, ts)

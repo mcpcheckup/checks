@@ -8,6 +8,7 @@ import frozen0170Checks from './frozen/suite-0.17.0/checks.json' with { type: 'j
 import frozen0180Checks from './frozen/suite-0.18.0/checks.json' with { type: 'json' }
 import frozen0193Checks from './frozen/suite-0.19.3/checks.json' with { type: 'json' }
 import frozen0200Checks from './frozen/suite-0.20.0/checks.json' with { type: 'json' }
+import frozen0210Checks from './frozen/suite-0.21.0/checks.json' with { type: 'json' }
 
 /** Registry 0.13.0, the one suite 0.14.0 shipped with. */
 const FROZEN_0130_REGISTRY: Pick<ChecksRegistry, 'registry_version' | 'checks'> = frozen0140Checks
@@ -23,6 +24,8 @@ const FROZEN_0170_REGISTRY: Pick<ChecksRegistry, 'registry_version' | 'checks'> 
 const FROZEN_0180_REGISTRY: ChecksRegistry = frozen0193Checks as ChecksRegistry
 /** Registry 0.19.0, the one suite 0.20.0 shipped with (frozen/suite-0.20.0/checks.json). */
 const FROZEN_0190_REGISTRY: ChecksRegistry = frozen0200Checks as ChecksRegistry
+/** Registry 0.20.1, the one suite 0.21.0 last shipped with (frozen/suite-0.21.0/checks.json). */
+const FROZEN_0201_REGISTRY: ChecksRegistry = frozen0210Checks as ChecksRegistry
 
 let pass = 0, fail = 0
 function t(name: string, fn: () => void) {
@@ -391,6 +394,10 @@ t('redirect_policy.how 不再写「所有请求都跟随」的旧说法，写的
 // the zh word 认证 for 身份验证 in the *_zh fields (and nothing else) of registry 0.20.0, and the
 // frozen suites keep the old word. A later bump of any check updates these tables in the same
 // change, deliberately.
+// Registry 0.21.0 (suite 0.22.0) moves no check: tls_certificate on a credential-gated run is now
+// judged like any other run, a change to the judgment, not to what the check says it does (as
+// registry 0.19.0), so the one field that differs from registry 0.20.1 is registry_version itself
+// (frozen/suite-0.21.0/checks.json).
 /** The zh word swap registry 0.20.1 made: only *_zh string values, at any depth. */
 function swapRenzheng<T>(value: T, key = ''): T {
   if (typeof value === 'string') return (key.endsWith('_zh') ? value.replaceAll('认证', '身份验证') : value) as T
@@ -398,20 +405,27 @@ function swapRenzheng<T>(value: T, key = ''): T {
   if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, swapRenzheng(v, k)])) as T
   return value
 }
-t('registry 0.20.1（suite 0.21.0）与 registry 0.19.0 的 checks.json 只差 registry_version、tls_certificate 的 docs_version（v0.2.0）与 *_zh 里「认证」→「身份验证」：英文说明、预算与其余值逐字相同', () => {
+t('registry 0.20.1（suite 0.21.0，frozen/suite-0.21.0/checks.json）与 registry 0.19.0 的 checks.json 只差 registry_version、tls_certificate 的 docs_version（v0.2.0）与 *_zh 里「认证」→「身份验证」：英文说明、预算与其余值逐字相同', () => {
   assert.equal(FROZEN_0190_REGISTRY.registry_version, '0.19.0')
-  assert.equal(CHECKS_REGISTRY.registry_version, '0.20.1')
+  assert.equal(FROZEN_0201_REGISTRY.registry_version, '0.20.1')
   const tls = FROZEN_0190_REGISTRY.checks.find((c) => c.check_id === 'tls_certificate')!
   assert.equal(tls.docs_version, 'v0.1.0')
   assert.ok(JSON.stringify(FROZEN_0190_REGISTRY).includes('认证'), 'the frozen registry still says 认证 (it is frozen)')
-  assert.ok(!JSON.stringify(CHECKS_REGISTRY).includes('认证'), 'the live registry says 认证 nowhere')
-  assert.deepStrictEqual(CHECKS_REGISTRY, swapRenzheng({
+  assert.ok(!JSON.stringify(FROZEN_0201_REGISTRY).includes('认证'), 'registry 0.20.1 says 认证 nowhere')
+  assert.deepStrictEqual(FROZEN_0201_REGISTRY, swapRenzheng({
     ...FROZEN_0190_REGISTRY,
     registry_version: '0.20.1',
     checks: FROZEN_0190_REGISTRY.checks.map((c) => (c.check_id === 'tls_certificate' ? { ...c, docs_version: 'v0.2.0' } : c)),
   }))
-  assert.deepStrictEqual(Object.keys(CHECKS_REGISTRY), Object.keys(FROZEN_0190_REGISTRY), 'no key added, dropped or moved')
-  assert.deepStrictEqual(Object.keys(CHECKS_REGISTRY.checks.find((c) => c.check_id === 'tls_certificate')!), Object.keys(tls), 'docs_version stays where it was in the entry')
+  assert.deepStrictEqual(Object.keys(FROZEN_0201_REGISTRY), Object.keys(FROZEN_0190_REGISTRY), 'no key added, dropped or moved')
+  assert.deepStrictEqual(Object.keys(FROZEN_0201_REGISTRY.checks.find((c) => c.check_id === 'tls_certificate')!), Object.keys(tls), 'docs_version stays where it was in the entry')
+})
+
+t('registry 0.21.0（suite 0.22.0）与 registry 0.20.1 的 checks.json 只差 registry_version：每项检查的 docs_version、说明文字、预算逐字相同', () => {
+  assert.equal(FROZEN_0201_REGISTRY.registry_version, '0.20.1')
+  assert.equal(CHECKS_REGISTRY.registry_version, '0.21.0')
+  assert.deepStrictEqual(CHECKS_REGISTRY, { ...FROZEN_0201_REGISTRY, registry_version: '0.21.0' })
+  assert.deepStrictEqual(Object.keys(CHECKS_REGISTRY), Object.keys(FROZEN_0201_REGISTRY), 'registry_version stays where it was in the file: no key added, dropped or moved')
 })
 
 t('registry 0.19.0（suite 0.20.0）与 registry 0.18.0 的 checks.json 只差 registry_version：每项检查的 docs_version、说明文字、预算逐字相同', () => {

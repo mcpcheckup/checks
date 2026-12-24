@@ -12,7 +12,7 @@ function t(name: string, fn: () => void) {
 }
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
-const schema = JSON.parse(read('../schema/attestation.schema.json'))
+const schema = JSON.parse(read('../schema/attestation-payload-v0.4.json'))
 const schemaV03 = JSON.parse(read('../schema/attestation-payload-v0.3.json'))
 const sampleFull = JSON.parse(read('../test/fixtures/attestation.sample.json'))
 const sampleAuthGated = JSON.parse(read('../test/fixtures/attestation-auth-gated.sample.json'))

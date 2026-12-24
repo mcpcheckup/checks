@@ -21,8 +21,10 @@ t('导出 DSSE 原语', () => {
 t('导出 attestation 专属常量与签名助手', () => {
   assert.equal(pkg.ATTESTATION_PAYLOAD_TYPE, 'application/vnd.mcpcheckup.attestation+json;version=0.3')
   assert.equal(pkg.ATTESTATION_PAYLOAD_TYPE_V0_4, 'application/vnd.mcpcheckup.attestation+json;version=0.4')
+  assert.equal(pkg.ATTESTATION_PAYLOAD_TYPE_V0_5, 'application/vnd.mcpcheckup.attestation+json;version=0.5')
   assert.equal(typeof pkg.signAttestationPayload, 'function')
   assert.deepEqual(pkg.AUTH_GATED_CHECK_IDS, ['reachability', 'redirect_policy', 'transport_type', 'auth_metadata'])
+  assert.deepEqual(pkg.AUTH_GATED_SIGNED_CHECK_IDS_V0_5, ['reachability', 'redirect_policy', 'transport_type', 'auth_metadata', 'tls_certificate'])
   assert.equal(typeof pkg.credentialShapes, 'function')
   assert.equal(typeof pkg.percentDecoded, 'function')
   assert.ok(Array.isArray(pkg.CREDENTIAL_SHAPE_RULES) && pkg.CREDENTIAL_SHAPE_RULES.length > 0)
@@ -50,13 +52,14 @@ t('导出归档的 v0.2 schema 本体，且与当前 schema、v0.1 schema 是三
 t('导出归档的 v0.3 schema 本体，且与当前 schema、v0.2、v0.1 是四个不同对象', () => {
   assert.equal(typeof pkg.ATTESTATION_SCHEMA_V0_3, 'object')
   assert.equal(pkg.ATTESTATION_SCHEMA_V0_3.$id, 'https://mcpcheckup.com/schema/attestation-payload-v0.3.json')
-  assert.equal(pkg.ATTESTATION_SCHEMA.$id, 'https://mcpcheckup.com/schema/attestation-payload-v0.4.json')
-  assert.equal(new Set([pkg.ATTESTATION_SCHEMA, pkg.ATTESTATION_SCHEMA_V0_3, pkg.ATTESTATION_SCHEMA_V0_2, pkg.ATTESTATION_SCHEMA_V0_1]).size, 4)
+  assert.equal(pkg.ATTESTATION_SCHEMA_V0_4.$id, 'https://mcpcheckup.com/schema/attestation-payload-v0.4.json')
+  assert.equal(pkg.ATTESTATION_SCHEMA.$id, 'https://mcpcheckup.com/schema/attestation-payload-v0.5.json')
+  assert.equal(new Set([pkg.ATTESTATION_SCHEMA, pkg.ATTESTATION_SCHEMA_V0_4, pkg.ATTESTATION_SCHEMA_V0_3, pkg.ATTESTATION_SCHEMA_V0_2, pkg.ATTESTATION_SCHEMA_V0_1]).size, 5)
 })
 
 console.log('\nattestationSchemaForPayloadType：按 DSSE 的 payloadType 派发 schema')
 
-t('四个 payloadType 各自派发到对应的 schema', () => {
+t('五个 payloadType 各自派发到对应的 schema', () => {
   assert.equal(
     pkg.attestationSchemaForPayloadType('application/vnd.mcpcheckup.attestation+json;version=0.1'),
     pkg.ATTESTATION_SCHEMA_V0_1,
@@ -71,18 +74,23 @@ t('四个 payloadType 各自派发到对应的 schema', () => {
   )
   assert.equal(
     pkg.attestationSchemaForPayloadType('application/vnd.mcpcheckup.attestation+json;version=0.4'),
+    pkg.ATTESTATION_SCHEMA_V0_4,
+  )
+  assert.equal(
+    pkg.attestationSchemaForPayloadType('application/vnd.mcpcheckup.attestation+json;version=0.5'),
     pkg.ATTESTATION_SCHEMA,
   )
 })
 
-t('ATTESTATION_PAYLOAD_TYPE（v0.3）派发到 v0.3 归档；ATTESTATION_PAYLOAD_TYPE_V0_4 派发到 ATTESTATION_SCHEMA', () => {
+t('ATTESTATION_PAYLOAD_TYPE（v0.3）派发到 v0.3 归档；ATTESTATION_PAYLOAD_TYPE_V0_4 派发到 v0.4 归档；ATTESTATION_PAYLOAD_TYPE_V0_5 派发到 ATTESTATION_SCHEMA', () => {
   assert.equal(pkg.attestationSchemaForPayloadType(pkg.ATTESTATION_PAYLOAD_TYPE), pkg.ATTESTATION_SCHEMA_V0_3)
-  assert.equal(pkg.attestationSchemaForPayloadType(pkg.ATTESTATION_PAYLOAD_TYPE_V0_4), pkg.ATTESTATION_SCHEMA)
+  assert.equal(pkg.attestationSchemaForPayloadType(pkg.ATTESTATION_PAYLOAD_TYPE_V0_4), pkg.ATTESTATION_SCHEMA_V0_4)
+  assert.equal(pkg.attestationSchemaForPayloadType(pkg.ATTESTATION_PAYLOAD_TYPE_V0_5), pkg.ATTESTATION_SCHEMA)
 })
 
 t('未知 / 缺版本的 payloadType → 抛错，绝不静默回落到当前 schema', () => {
   const unknown = [
-    'application/vnd.mcpcheckup.attestation+json;version=0.5', // 未来版本
+    'application/vnd.mcpcheckup.attestation+json;version=0.6', // 未来版本
     'application/vnd.mcpcheckup.attestation+json;version=0.0', // 从未签发过
     'application/vnd.mcpcheckup.attestation+json', // 整个 version 参数缺失
     'application/vnd.mcpcheckup.attestation+json;version=0.3 ', // 尾随空格：不是同一个字符串
@@ -119,7 +127,7 @@ t('抛出的错误信息里带上收到的 payloadType 和本包签发过的全�
     message = (e as Error).message
   }
   assert.ok(message.includes('version=9.9'), `错误信息应当带上收到的值，实际是 ${JSON.stringify(message)}`)
-  for (const known of ['version=0.1', 'version=0.2', 'version=0.3', 'version=0.4']) {
+  for (const known of ['version=0.1', 'version=0.2', 'version=0.3', 'version=0.4', 'version=0.5']) {
     assert.ok(message.includes(known), `错误信息应当列出 ${known}，实际是 ${JSON.stringify(message)}`)
   }
 })

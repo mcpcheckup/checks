@@ -572,16 +572,17 @@ At the end of the run `probe.ts` writes the one `latency_profile` row (`judgeLat
   times (with n ≤ 19, p95 is the slowest). `VERIFIED` means measured, never fast: the
   check is `observation_only`, with no threshold;
 - at least one time on a run whose handshake stopped at a credential gate:
-  `SKIPPED`/`UNVERIFIED` `latency_not_signed_auth_gated` (an `auth_gated` payload covers
-  only four checks and requires every other row to be `UNVERIFIED`). A gate on
+  `SKIPPED`/`UNVERIFIED` `latency_not_signed_auth_gated` (since suite 0.22.0 an `auth_gated`
+  payload covers five checks, this one not among them, and requires every other row to be
+  `UNVERIFIED`). A gate on
   `tools/list` alone is measured like any other run: its handshake keeps its real
   verdicts, so no `auth_gated` payload covers it;
 - answers but no time (a FetchLike that does not time, such as the fixtures' handlers):
   `SKIPPED`/`UNVERIFIED` `latency_not_recorded`, the row suites 0.12.0 to 0.15.0 wrote;
 - no answer at all: `SKIPPED`/`UNVERIFIED` `latency_no_samples`.
 
-The numbers travel in the signed `reason.params` of attestation payload v0.4; the
-schema, signer and verifier are unchanged.
+The numbers travel in the signed `reason.params` of the attestation payload: v0.5 since
+suite 0.22.0, v0.4 for suites 0.16.0 to 0.21.0. They have no payload field of their own.
 
 ### TLS certificate (`tls_certificate`, suite 0.21.0)
 
@@ -602,10 +603,13 @@ The answer is parsed strictly (`tls-certificate.ts`): exactly the fields `outcom
 chain is verified against Node.js's bundled Mozilla root list by the executor. The
 rules, in order:
 
-- the MCP handshake stopped at a credential gate: `SKIPPED`/`UNVERIFIED`
-  `tls_certificate_auth_gated_scope` (an `auth_gated` payload covers only four checks
-  and requires every other row to be `UNVERIFIED`). A gate on `tools/list` alone is
-  judged like any other run;
+- the MCP handshake stopped at a credential gate: since suite 0.22.0, judged like any
+  other run, by the rules below. An `auth_gated` payload covers five checks,
+  `tls_certificate` among them: with a TLS observation the row carries the verdict those
+  rules give, and with none it is `SKIPPED`/`UNVERIFIED` `tls_observer_unavailable`;
+  neither keeps the run from being signed as `auth_gated`. Suite 0.21.0 wrote
+  `SKIPPED`/`UNVERIFIED` `tls_certificate_auth_gated_scope` here, whatever was observed.
+  A gate on `tools/list` alone is judged like any other run, as before;
 - no observation (the call rejected or threw, or the answer is not exactly an
   observation): `SKIPPED`/`UNVERIFIED` `tls_observer_unavailable`, our side's failure,
   never a finding about the server;
@@ -624,9 +628,11 @@ rules, in order:
 
 A `FAILED` reason carries `not_after` and, when the executor reported one, `code`
 (Node.js's error code, `A-Z 0-9 _`, at most 64 characters). A null value is left out,
-never written. `suite-0210-differential.test.ts` holds the live suite against frozen
+never written. `suite-0210-differential.test.ts` holds frozen suite 0.21.0 against frozen
 suite 0.20.0: without an observer every row and request is identical; with one, only
-the `tls_certificate` row differs.
+the `tls_certificate` row differs. `suite-0220-differential.test.ts` holds the live suite
+against frozen suite 0.21.0: only the `tls_certificate` row of a run whose MCP handshake
+stopped at a credential gate differs, and only when there is an observer.
 
 ## Tool description hygiene: what suite 0.17.0 no longer counts
 

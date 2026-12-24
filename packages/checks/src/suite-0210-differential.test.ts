@@ -10,7 +10,11 @@
  *
  * Two parties, both the real orchestrator:
  *
- *   1. The implementation: runProbe (./probe.ts).
+ *   1. The implementation: suite 0.21.0's runProbe. Since suite 0.22.0 (which
+ *      judges tls_certificate on a credential-gated run like any other, see
+ *      suite-0220-differential.test.ts) that is ./frozen/suite-0.21.0/src/probe.ts,
+ *      byte for byte the ./probe.ts this file was written against, so this file
+ *      keeps proving what 0.21.0 changed.
  *   2. FROZEN 0.20.0 — ./frozen/suite-0.20.0/, byte for byte the suite 0.20.0 files
  *      at a48e31d8 (checks.json too: registry 0.19.0, the one suite 0.20.0 shipped
  *      with): probe.ts's whole in-package import closure under src/, and checks.json
@@ -43,10 +47,10 @@ import { DEFAULT_PROBE_BUDGET, SsrfBlocked } from '@mcpcheckup/ssrf-guard'
 import type { ProbeBudget } from '@mcpcheckup/ssrf-guard'
 import type { Assertion } from '@mcpcheckup/attestation-schema'
 import { FIXTURE_CORPUS } from '@mcpcheckup/fixtures'
-import { runProbe } from './probe.ts'
+import { runProbe } from './frozen/suite-0.21.0/src/probe.ts'
 import { recordRequest } from './suite-0130-remap.ts'
 import { runProbe as frozen0200RunProbe } from './frozen/suite-0.20.0/src/probe.ts'
-import { OtherHostDeclined } from './other-host-declined.ts'
+import { OtherHostDeclined } from './frozen/suite-0.21.0/src/other-host-declined.ts'
 import { OtherHostDeclined as FrozenOtherHostDeclined } from './frozen/suite-0.20.0/src/other-host-declined.ts'
 import { CHECKS_REGISTRY } from './registry.ts'
 import type { ApprovedBaseline, FetchLike, GuardSignals, ProbeResult, TlsObserveLike } from './types.ts'
@@ -98,12 +102,13 @@ const CLOSURE_0200_BLOBS: Record<string, string> = {
   'packages/attestation-schema/schema/attestation-payload-v0.1.json': 'afc710ab67f95d2559b87699dab7d46c2a10ed84',
   'packages/attestation-schema/schema/attestation-payload-v0.2.json': '66f835a57afb80ac24f8e9f56ef360fbb45993f4',
   'packages/attestation-schema/schema/attestation-payload-v0.3.json': 'e530a30f249389a72c1370c6d114bc0bd81ad66a',
-  'packages/attestation-schema/schema/attestation.schema.json': 'd8d2d203b834a554ffbdc9e2dd3bbe8e968515d6',
-  'packages/attestation-schema/src/attestation.ts': '1dff1543b9d4890f17221ac5825dfe4fb9ea50b6',
+  'packages/attestation-schema/schema/attestation-payload-v0.4.json': 'd8d2d203b834a554ffbdc9e2dd3bbe8e968515d6',
+  'packages/attestation-schema/schema/attestation.schema.json': '67223f2186d1eb1f416632e907e66420cb9aac75',
+  'packages/attestation-schema/src/attestation.ts': '8af0eed51e77696bfd08ec7bc5959df07c94a055',
   'packages/attestation-schema/src/credential-shapes.ts': '4e1957c82d8797c7db68371a9770fac348a1fe8c',
   'packages/attestation-schema/src/dsse.ts': 'eabc711eceea254200bf071d6b339a9fb898b527',
-  'packages/attestation-schema/src/generated-types.ts': '39b3eac3a7f620e5cd9bd49b47e66067c68f5b4c',
-  'packages/attestation-schema/src/index.ts': 'dbe2f24752372c7b49b622474665080aba39754d',
+  'packages/attestation-schema/src/generated-types.ts': '2c9855b59db71b4adb7a9e21b4bf7a952745315a',
+  'packages/attestation-schema/src/index.ts': '87e0ba3662c2004e453d7a652e8f47d3f62765fa',
   'packages/attestation-schema/src/invariants.ts': '78c4296f187921cf90b19686fe95fbfc61abba8e',
   'packages/canonicalizer/src/canonicalize.ts': '45e467e746de5fa2ba40cae72af915eafdceb27b',
   'packages/canonicalizer/src/digest.ts': '037a30ced41ba496f49b4b0643c181dd60c3bc68',

@@ -5,8 +5,9 @@
 //     wrote, SKIPPED/UNVERIFIED tls_certificate_out_of_scope.
 //   - Seam present: called exactly once per remote run, with the endpoint URL,
 //     before the run's first request, and awaited at the end; never on stdio.
-//   - Verdicts, in order: credential-gated handshake -> SKIPPED/UNVERIFIED
-//     tls_certificate_auth_gated_scope; no observation -> SKIPPED/UNVERIFIED
+//   - Suite 0.22.0: a credential-gated handshake is judged like any other run
+//     (suite 0.21.0 wrote a scope reason there whatever was observed).
+//   - Verdicts, in order: no observation -> SKIPPED/UNVERIFIED
 //     tls_observer_unavailable; outcome other than ok -> UNVERIFIED tls_<outcome>
 //     (SKIPPED when the observer never connected: blocked_by_policy, not_443);
 //     ok without a leaf -> UNVERIFIED tls_no_leaf; expired -> FAILED; chain -> FAILED;
@@ -14,7 +15,7 @@
 //   - No other row, and no request, depends on the seam.
 import assert from 'node:assert'
 import { DEFAULT_PROBE_BUDGET } from '@mcpcheckup/ssrf-guard'
-import { ATTESTATION_SCHEMA, AUTH_GATED_CHECK_IDS } from '@mcpcheckup/attestation-schema'
+import { ATTESTATION_SCHEMA, AUTH_GATED_SIGNED_CHECK_IDS_V0_5 } from '@mcpcheckup/attestation-schema'
 import type { Assertion } from '@mcpcheckup/attestation-schema'
 import { canonicalize } from '@mcpcheckup/canonicalizer'
 import { FIXTURE_CORPUS } from '@mcpcheckup/fixtures'
@@ -147,15 +148,12 @@ await t('start: calls the seam once, synchronously, with the URL; a rejection, a
 const at = () => NOW
 const failedWith = (key: string, params: Record<string, string | number>): TlsVerdict => ({ execution_status: 'COMPLETED', assertion_status: 'FAILED', reason: { key, params } })
 
-await t('judge: a credential-gated handshake is SKIPPED/UNVERIFIED tls_certificate_auth_gated_scope, whatever was observed', () => {
-  const gated: TlsVerdict = { execution_status: 'SKIPPED', assertion_status: 'UNVERIFIED', reason: { key: 'tls_certificate_auth_gated_scope' } }
-  for (const o of [parsed(OK), parsed(ok({ not_after: '2020-01-01T00:00:00.000Z' })), parsed(notOk('timeout')), null]) {
-    assert.deepStrictEqual(judgeTlsCertificate(o, true, at), gated)
-  }
+await t('judge (suite 0.22.0): takes the observation and the clock only, so nothing about a credential gate can reach the verdict', () => {
+  assert.equal(judgeTlsCertificate.length, 2)
 })
 
 await t('judge: no observation is SKIPPED/UNVERIFIED tls_observer_unavailable (nothing was observed: never executed, never FAILED)', () => {
-  assert.deepStrictEqual(judgeTlsCertificate(null, false, at), { execution_status: 'SKIPPED', assertion_status: 'UNVERIFIED', reason: { key: 'tls_observer_unavailable' } })
+  assert.deepStrictEqual(judgeTlsCertificate(null, at), { execution_status: 'SKIPPED', assertion_status: 'UNVERIFIED', reason: { key: 'tls_observer_unavailable' } })
 })
 
 await t('judge: each outcome other than ok is COMPLETED/UNVERIFIED with its own key, never FAILED', () => {
@@ -165,7 +163,7 @@ await t('judge: each outcome other than ok is COMPLETED/UNVERIFIED with its own 
     blocked_by_policy: ['tls_blocked_by_policy', 'SKIPPED'], not_443: ['tls_not_443', 'SKIPPED'],
   }
   for (const outcome of TLS_OUTCOMES.filter((o) => o !== 'ok')) {
-    assert.deepStrictEqual(judgeTlsCertificate(parsed(notOk(outcome)), false, at), { execution_status: keys[outcome]![1], assertion_status: 'UNVERIFIED', reason: { key: keys[outcome]![0] } }, outcome)
+    assert.deepStrictEqual(judgeTlsCertificate(parsed(notOk(outcome)), at), { execution_status: keys[outcome]![1], assertion_status: 'UNVERIFIED', reason: { key: keys[outcome]![0] } }, outcome)
   }
 })
 
@@ -178,43 +176,43 @@ await t('judge: "we never tried" is never an executed row: every way of getting 
     const row = tlsRow(await runProbe(input(handlerOf('modern-baseline-clean'), seam)))
     assert.deepStrictEqual([row.execution_status, row.assertion_status, row.reason?.key], ['SKIPPED', 'UNVERIFIED', 'tls_observer_unavailable'], what)
   }
-  assert.equal(judgeTlsCertificate(parsed(OK), false, () => 'not a time').execution_status, 'SKIPPED', 'an unreadable clock')
-  const status = (o: Record<string, unknown>) => judgeTlsCertificate(parsed(o), false, at).execution_status
+  assert.equal(judgeTlsCertificate(parsed(OK), () => 'not a time').execution_status, 'SKIPPED', 'an unreadable clock')
+  const status = (o: Record<string, unknown>) => judgeTlsCertificate(parsed(o), at).execution_status
   assert.deepStrictEqual(['not_443', 'blocked_by_policy'].map((o) => status(notOk(o))), ['SKIPPED', 'SKIPPED'])
   assert.deepStrictEqual(['timeout', 'dns_failed', 'handshake_failed'].map((o) => status(notOk(o))), ['COMPLETED', 'COMPLETED', 'COMPLETED'])
   assert.equal(status(ok({ not_after: null })), 'COMPLETED')
 })
 
 await t('judge: ok without a leaf certificate is UNVERIFIED tls_no_leaf, even with the chain and SAN false', () => {
-  const v = judgeTlsCertificate(parsed(ok({ not_after: null, chain_verified: false, san_match: false, authorization_error: 'UNABLE_TO_GET_ISSUER_CERT' })), false, at)
+  const v = judgeTlsCertificate(parsed(ok({ not_after: null, chain_verified: false, san_match: false, authorization_error: 'UNABLE_TO_GET_ISSUER_CERT' })), at)
   assert.deepStrictEqual(v, { execution_status: 'COMPLETED', assertion_status: 'UNVERIFIED', reason: { key: 'tls_no_leaf' } })
 })
 
 await t('judge: not_after at or before the run\'s time is FAILED tls_certificate_expired {code, not_after}, ahead of chain and SAN; one ms later is not', () => {
-  assert.deepStrictEqual(judgeTlsCertificate(parsed(ok({ not_after: '2026-11-01T00:00:00.000Z' })), false, at), failedWith('tls_certificate_expired', { not_after: '2026-11-01T00:00:00.000Z' }))
-  assert.deepStrictEqual(judgeTlsCertificate(parsed(ok({ not_after: NOW })), false, at), failedWith('tls_certificate_expired', { not_after: NOW }), 'equal is expired')
+  assert.deepStrictEqual(judgeTlsCertificate(parsed(ok({ not_after: '2026-11-01T00:00:00.000Z' })), at), failedWith('tls_certificate_expired', { not_after: '2026-11-01T00:00:00.000Z' }))
+  assert.deepStrictEqual(judgeTlsCertificate(parsed(ok({ not_after: NOW })), at), failedWith('tls_certificate_expired', { not_after: NOW }), 'equal is expired')
   const all = parsed(ok({ not_after: '2026-11-01T00:00:00.000Z', chain_verified: false, san_match: false, authorization_error: 'CERT_HAS_EXPIRED' }))
-  assert.deepStrictEqual(judgeTlsCertificate(all, false, at), failedWith('tls_certificate_expired', { code: 'CERT_HAS_EXPIRED', not_after: '2026-11-01T00:00:00.000Z' }))
-  assert.deepStrictEqual(judgeTlsCertificate(parsed(ok({ not_after: '2026-11-23T00:00:00.001Z' })), false, at).assertion_status, 'VERIFIED')
+  assert.deepStrictEqual(judgeTlsCertificate(all, at), failedWith('tls_certificate_expired', { code: 'CERT_HAS_EXPIRED', not_after: '2026-11-01T00:00:00.000Z' }))
+  assert.deepStrictEqual(judgeTlsCertificate(parsed(ok({ not_after: '2026-11-23T00:00:00.001Z' })), at).assertion_status, 'VERIFIED')
   // The run's own clock decides, read once.
   let reads = 0
-  assert.equal(judgeTlsCertificate(parsed(ok({ not_after: '2026-11-23T00:00:00.001Z' })), false, () => { reads++; return '2026-11-23T00:00:00.002Z' }).reason?.key, 'tls_certificate_expired')
+  assert.equal(judgeTlsCertificate(parsed(ok({ not_after: '2026-11-23T00:00:00.001Z' })), () => { reads++; return '2026-11-23T00:00:00.002Z' }).reason?.key, 'tls_certificate_expired')
   assert.equal(reads, 1)
-  assert.deepStrictEqual(judgeTlsCertificate(parsed(OK), false, () => 'not a time'), { execution_status: 'SKIPPED', assertion_status: 'UNVERIFIED', reason: { key: 'tls_observer_unavailable' } })
+  assert.deepStrictEqual(judgeTlsCertificate(parsed(OK), () => 'not a time'), { execution_status: 'SKIPPED', assertion_status: 'UNVERIFIED', reason: { key: 'tls_observer_unavailable' } })
 })
 
 await t('judge: an unexpired certificate whose chain does not verify is FAILED tls_certificate_chain_invalid {code, not_after}, ahead of SAN', () => {
   const o = parsed(ok({ chain_verified: false, san_match: false, authorization_error: 'SELF_SIGNED_CERT_IN_CHAIN' }))
-  assert.deepStrictEqual(judgeTlsCertificate(o, false, at), failedWith('tls_certificate_chain_invalid', { code: 'SELF_SIGNED_CERT_IN_CHAIN', not_after: '2027-02-01T12:00:00.000Z' }))
-  assert.deepStrictEqual(judgeTlsCertificate(parsed(ok({ chain_verified: false })), false, at), failedWith('tls_certificate_chain_invalid', { not_after: '2027-02-01T12:00:00.000Z' }), 'no code: the key is omitted, never null')
+  assert.deepStrictEqual(judgeTlsCertificate(o, at), failedWith('tls_certificate_chain_invalid', { code: 'SELF_SIGNED_CERT_IN_CHAIN', not_after: '2027-02-01T12:00:00.000Z' }))
+  assert.deepStrictEqual(judgeTlsCertificate(parsed(ok({ chain_verified: false })), at), failedWith('tls_certificate_chain_invalid', { not_after: '2027-02-01T12:00:00.000Z' }), 'no code: the key is omitted, never null')
 })
 
 await t('judge: an unexpired certificate with a verified chain that does not name the host is FAILED tls_certificate_san_mismatch {not_after}', () => {
-  assert.deepStrictEqual(judgeTlsCertificate(parsed(ok({ san_match: false })), false, at), failedWith('tls_certificate_san_mismatch', { not_after: '2027-02-01T12:00:00.000Z' }))
+  assert.deepStrictEqual(judgeTlsCertificate(parsed(ok({ san_match: false })), at), failedWith('tls_certificate_san_mismatch', { not_after: '2027-02-01T12:00:00.000Z' }))
 })
 
 await t('judge: unexpired, chain verified, SAN matches: COMPLETED/VERIFIED with no reason', () => {
-  assert.deepStrictEqual(judgeTlsCertificate(parsed(OK), false, at), { execution_status: 'COMPLETED', assertion_status: 'VERIFIED', reason: null })
+  assert.deepStrictEqual(judgeTlsCertificate(parsed(OK), at), { execution_status: 'COMPLETED', assertion_status: 'VERIFIED', reason: null })
 })
 
 // ---------------------------------------------------------------------------
@@ -304,25 +302,59 @@ await t('expiry is judged at the run\'s observed_at: the tool snapshot\'s time w
   assert.equal(tlsRow(await runProbe(input(handlerOf(noSnapshotId), between, () => T2))).reason?.key, 'tls_certificate_expired', noSnapshotId)
 })
 
-await t('a credential-gated handshake with a seam: called once, the row is UNVERIFIED tls_certificate_auth_gated_scope, and every row outside the auth_gated four is UNVERIFIED with a reason', async () => {
+await t('suite 0.22.0: a credential-gated handshake with a seam is judged like any other run (called once; ok -> VERIFIED, expired / chain / SAN -> FAILED, no observation -> tls_observer_unavailable), and every row outside the v0.5 auth_gated five is UNVERIFIED with a reason', async () => {
+  const cases: [Record<string, unknown> | 'reject', TlsVerdict][] = [
+    [OK, { execution_status: 'COMPLETED', assertion_status: 'VERIFIED', reason: null }],
+    [ok({ not_after: '2020-01-01T00:00:00.000Z' }), failedWith('tls_certificate_expired', { not_after: '2020-01-01T00:00:00.000Z' })],
+    [ok({ chain_verified: false, authorization_error: 'SELF_SIGNED_CERT_IN_CHAIN' }), failedWith('tls_certificate_chain_invalid', { code: 'SELF_SIGNED_CERT_IN_CHAIN', not_after: '2027-02-01T12:00:00.000Z' })],
+    [ok({ san_match: false }), failedWith('tls_certificate_san_mismatch', { not_after: '2027-02-01T12:00:00.000Z' })],
+    [notOk('not_443'), { execution_status: 'SKIPPED', assertion_status: 'UNVERIFIED', reason: { key: 'tls_not_443' } }],
+    ['reject', { execution_status: 'SKIPPED', assertion_status: 'UNVERIFIED', reason: { key: 'tls_observer_unavailable' } }],
+  ]
+  const signedWhenGated = new Set<string>(AUTH_GATED_SIGNED_CHECK_IDS_V0_5)
   for (const id of ['credential-gated-handshake', 'probe-tool-name-collision-gated-handshake', 'probe-tool-name-registered-handshake-gated']) {
-    for (const answer of [OK, ok({ not_after: '2020-01-01T00:00:00.000Z' }), ok({ san_match: false })]) {
+    for (const [answer, want] of cases) {
       let calls = 0
-      const result = await runProbe(input(handlerOf(id), async (u) => { calls++; assert.equal(u, ENDPOINT); return answer }))
+      const result = await runProbe(input(handlerOf(id), (u) => { calls++; assert.equal(u, ENDPOINT); return answer === 'reject' ? Promise.reject(new Error('down')) : Promise.resolve(answer) }))
       assert.equal(calls, 1, id)
       assert.equal(result.assertions.find((a) => a.check_id === 'discovery_handshake')!.unverified_reason?.key, 'credential_required', `${id}: precondition, the handshake is gated`)
       const row = tlsRow(result)
-      assert.deepStrictEqual([row.execution_status, row.assertion_status, row.reason, row.unverified_reason], ['SKIPPED', 'UNVERIFIED', { key: 'tls_certificate_auth_gated_scope' }, { key: 'tls_certificate_auth_gated_scope' }], id)
-      const covered = new Set<string>(AUTH_GATED_CHECK_IDS)
-      for (const a of result.assertions) if (!covered.has(a.check_id)) assert.ok(a.assertion_status === 'UNVERIFIED' && a.unverified_reason !== null, `${id}: ${a.check_id}`)
+      assert.deepStrictEqual(verdictOf(row), want, `${id}: ${JSON.stringify(answer)}`)
+      assert.deepStrictEqual(row.unverified_reason, want.assertion_status === 'UNVERIFIED' ? want.reason : null, id)
+      for (const a of result.assertions) if (!signedWhenGated.has(a.check_id)) assert.ok(a.assertion_status === 'UNVERIFIED' && a.unverified_reason !== null, `${id}: ${a.check_id}`)
     }
   }
-  // A gate on tools/list alone leaves the handshake's verdicts, so no auth_gated payload covers it: judged as usual.
+  // A gate on tools/list alone leaves the handshake's verdicts, so no auth_gated payload covers it: judged as usual, as before.
   const result = await runProbe(input(handlerOf('credential-gated-tools-list'), async () => ok({ san_match: false })))
   assert.equal(tlsRow(result).reason?.key, 'tls_certificate_san_mismatch')
 })
 
-await t('every reason this check writes renders in en and zh from its own params, matches the schema\'s key pattern, has string or number params only, and canonicalizes', async () => {
+await t('TODO 2481: on a credential-gated handshake runProbe awaits the TLS observation (a deferred seam): every request goes out and is answered, the run still does not settle, and the row is judged from what the seam settles to', async () => {
+  const tick = () => new Promise((r) => setTimeout(r, 1))
+  // How many requests this fixture's run sends at all (no seam).
+  let all = 0
+  const counting = handlerOf('credential-gated-handshake')
+  await runProbe(input(async (req, init, onGuardSignal, options) => { all++; return counting(req, init, onGuardSignal, options) }))
+  assert.ok(all >= 1, `precondition: the run sends a request (${all})`)
+  let sent = 0, calls = 0, settled = false
+  let release: (v: unknown) => void = () => {}
+  const inner = handlerOf('credential-gated-handshake')
+  const running = runProbe(input(async (req, init, onGuardSignal, options) => { sent++; return inner(req, init, onGuardSignal, options) }, () => { calls++; return new Promise((r) => { release = r }) }))
+  void running.then(() => { settled = true })
+  for (let i = 0; i < 2000 && sent < all; i++) await tick()
+  // Every request has been sent; give the run time to reach the end of its exchange.
+  for (let i = 0; i < 50; i++) await tick()
+  assert.equal(sent, all, 'every request went out while the observation was pending')
+  assert.equal(calls, 1)
+  assert.equal(settled, false, 'the run settled while the TLS observation was still pending')
+  release(ok({ san_match: false }))
+  const result = await running
+  assert.equal(result.assertions.find((a) => a.check_id === 'discovery_handshake')!.unverified_reason?.key, 'credential_required', 'precondition: the handshake is gated')
+  assert.equal(sent, all, 'nothing was sent after the observation settled')
+  assert.deepStrictEqual(verdictOf(tlsRow(result)), failedWith('tls_certificate_san_mismatch', { not_after: '2027-02-01T12:00:00.000Z' }))
+})
+
+await t('every reason this check writes renders in en and zh from its own params, matches the schema\'s key pattern, has string or number params only, and canonicalizes; suite 0.22.0 writes no tls_certificate_auth_gated_scope', async () => {
   const keyPattern = new RegExp((ATTESTATION_SCHEMA as unknown as { $defs: { reasonRef: { oneOf: [unknown, { properties: { key: { pattern: string } } }] } } }).$defs.reasonRef.oneOf[1].properties.key.pattern)
   const observations: (TlsObservation | null)[] = [
     null, ...TLS_OUTCOMES.filter((o) => o !== 'ok').map((o) => parsed(notOk(o))), parsed(ok({ not_after: null })),
@@ -331,22 +363,20 @@ await t('every reason this check writes renders in en and zh from its own params
     parsed(ok({ san_match: false })), parsed(OK),
   ]
   const seen = new Set<string>()
-  for (const gated of [false, true]) {
-    for (const o of observations) {
-      const v = judgeTlsCertificate(o, gated, at)
-      if (v.reason === null) { assert.equal(v.assertion_status, 'VERIFIED'); continue }
-      seen.add(v.reason.key)
-      assert.ok(keyPattern.test(v.reason.key), v.reason.key)
-      for (const value of Object.values(v.reason.params ?? {})) assert.ok(typeof value === 'string' || typeof value === 'number', `${v.reason.key}: ${String(value)}`)
-      const messages = REASON_MESSAGES[v.reason.key]
-      assert.ok(messages, `${v.reason.key} has copy`)
-      for (const text of [messages.en(v.reason.params), messages.zh(v.reason.params)]) assert.ok(text.length > 0 && !text.includes('undefined'), `${v.reason.key}: ${text}`)
-      const row: Assertion = { check_id: 'tls_certificate', docs_version: 'v0.2.0', ...v, evidence_provenance: 'INDEPENDENTLY_OBSERVED', unverified_reason: v.assertion_status === 'UNVERIFIED' ? v.reason : null }
-      assert.equal(typeof canonicalize(row), 'string')
-    }
+  for (const o of observations) {
+    const v = judgeTlsCertificate(o, at)
+    if (v.reason === null) { assert.equal(v.assertion_status, 'VERIFIED'); continue }
+    seen.add(v.reason.key)
+    assert.ok(keyPattern.test(v.reason.key), v.reason.key)
+    for (const value of Object.values(v.reason.params ?? {})) assert.ok(typeof value === 'string' || typeof value === 'number', `${v.reason.key}: ${String(value)}`)
+    const messages = REASON_MESSAGES[v.reason.key]
+    assert.ok(messages, `${v.reason.key} has copy`)
+    for (const text of [messages.en(v.reason.params), messages.zh(v.reason.params)]) assert.ok(text.length > 0 && !text.includes('undefined'), `${v.reason.key}: ${text}`)
+    const row: Assertion = { check_id: 'tls_certificate', docs_version: 'v0.2.0', ...v, evidence_provenance: 'INDEPENDENTLY_OBSERVED', unverified_reason: v.assertion_status === 'UNVERIFIED' ? v.reason : null }
+    assert.equal(typeof canonicalize(row), 'string')
   }
   assert.deepStrictEqual([...seen].sort(), [
-    'tls_blocked_by_policy', 'tls_certificate_auth_gated_scope', 'tls_certificate_chain_invalid', 'tls_certificate_expired', 'tls_certificate_san_mismatch',
+    'tls_blocked_by_policy', 'tls_certificate_chain_invalid', 'tls_certificate_expired', 'tls_certificate_san_mismatch',
     'tls_dns_failed', 'tls_handshake_failed', 'tls_no_leaf', 'tls_not_443', 'tls_observer_unavailable', 'tls_timeout',
   ])
 })

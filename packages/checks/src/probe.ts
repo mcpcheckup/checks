@@ -232,7 +232,10 @@ function judgeBaselineCheck(
  *  made before the first request and its answer awaited once, at the end, so
  *  it runs alongside the requests; it goes through no FetchLike, counts against
  *  no request or time budget, and changes no other row. Without it the row is
- *  the out-of-scope one suites up to 0.20.0 always wrote. */
+ *  the out-of-scope one suites up to 0.20.0 always wrote.
+ *  Suite 0.22.0: a run whose handshake stopped at a credential gate judges
+ *  tls_certificate from the observation like any other run (suite 0.21.0 wrote
+ *  a scope reason there whatever was observed). */
 export async function runProbe(input: ProbeInput): Promise<ProbeResult> {
   const { target, fetchImpl, budget, now, newId, approvedBaseline, provenance, registry, tlsObserveImpl } = input
 
@@ -265,7 +268,7 @@ export async function runProbe(input: ProbeInput): Promise<ProbeResult> {
   let authObservation: ProbeResult['authObservation']
   // Suite 0.16.0: set when the handshake itself is credential-gated, the one
   // gate an auth_gated payload can sign; latency_profile is then not recorded
-  // (that payload requires every row outside its four checks to be UNVERIFIED).
+  // (that payload requires every row outside the checks it covers to be UNVERIFIED).
   // A gate on tools/list alone leaves the handshake's real verdicts in place, so
   // no auth_gated payload covers it and its times are measured as on any run.
   // Hoisted so finalize() reads it on every exit path.
@@ -642,8 +645,9 @@ export async function runProbe(input: ProbeInput): Promise<ProbeResult> {
     A('latency_profile', latency.execution_status, latency.assertion_status, latency.reason)
     // Suite 0.21.0: expiry is judged at the run's observed_at, the tool
     // snapshot's time when there is one, else now() (the caller's clock).
+    // Suite 0.22.0: a credential-gated handshake is judged like any other run.
     if (tlsPending !== undefined) {
-      const tls = judgeTlsCertificate(tlsObservation, handshakeGated, () => toolSnapshot?.observed_at ?? now())
+      const tls = judgeTlsCertificate(tlsObservation, () => toolSnapshot?.observed_at ?? now())
       A('tls_certificate', tls.execution_status, tls.assertion_status, tls.reason)
     }
     // Closed-count guarantee: any registry check_id this implementation somehow

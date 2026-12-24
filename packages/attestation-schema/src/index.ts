@@ -1,10 +1,20 @@
 import attestationSchema from '../schema/attestation.schema.json' with { type: 'json' }
+import attestationSchemaV04 from '../schema/attestation-payload-v0.4.json' with { type: 'json' }
 import attestationSchemaV03 from '../schema/attestation-payload-v0.3.json' with { type: 'json' }
 import attestationSchemaV02 from '../schema/attestation-payload-v0.2.json' with { type: 'json' }
 import attestationSchemaV01 from '../schema/attestation-payload-v0.1.json' with { type: 'json' }
-import { ATTESTATION_PAYLOAD_TYPE_V0_4 } from './attestation.ts'
+import { ATTESTATION_PAYLOAD_TYPE_V0_5 } from './attestation.ts'
 
 export const ATTESTATION_SCHEMA = attestationSchema
+
+/**
+ * ARCHIVED — the payload schema for payloadType
+ * 'application/vnd.mcpcheckup.attestation+json;version=0.4', byte-for-byte the
+ * schema/attestation.schema.json that v0.4 envelopes were signed against
+ * (schema-v05.test.ts pins its sha256), retained so v0.4 envelopes remain
+ * independently verifiable after the v0.5 bump.
+ */
+export const ATTESTATION_SCHEMA_V0_4 = attestationSchemaV04
 
 /**
  * ARCHIVED — the payload schema for payloadType
@@ -49,7 +59,7 @@ export const ATTESTATION_SCHEMA_V0_1 = attestationSchemaV01
  * those three strings would come back as something other than undefined and be
  * dispatched to instead of rejected.
  *
- * The current entry is keyed off ATTESTATION_PAYLOAD_TYPE_V0_4 itself instead of
+ * The current entry is keyed off ATTESTATION_PAYLOAD_TYPE_V0_5 itself instead of
  * a second copy of the same literal. The archived entries are literals on
  * purpose: a v0.3 entry keyed off ATTESTATION_PAYLOAD_TYPE would silently
  * collide with the v0.4 one, and drop v0.3 from this map, the moment that
@@ -59,7 +69,8 @@ const SCHEMA_BY_PAYLOAD_TYPE = new Map<string, object>([
   ['application/vnd.mcpcheckup.attestation+json;version=0.1', ATTESTATION_SCHEMA_V0_1],
   ['application/vnd.mcpcheckup.attestation+json;version=0.2', ATTESTATION_SCHEMA_V0_2],
   ['application/vnd.mcpcheckup.attestation+json;version=0.3', ATTESTATION_SCHEMA_V0_3],
-  [ATTESTATION_PAYLOAD_TYPE_V0_4, ATTESTATION_SCHEMA],
+  ['application/vnd.mcpcheckup.attestation+json;version=0.4', ATTESTATION_SCHEMA_V0_4],
+  [ATTESTATION_PAYLOAD_TYPE_V0_5, ATTESTATION_SCHEMA],
 ])
 
 /**
@@ -92,7 +103,10 @@ export function attestationSchemaForPayloadType(payloadType: string): object {
 export { pae, base64Encode, base64Decode, signDsseEnvelope, verifyDsseEnvelope, verifyDsseSignature } from './dsse.ts'
 export type { DsseSignature, DsseEnvelope } from './dsse.ts'
 
-export { ATTESTATION_PAYLOAD_TYPE, ATTESTATION_PAYLOAD_TYPE_V0_4, AUTH_GATED_CHECK_IDS, signAttestationPayload } from './attestation.ts'
+export {
+  ATTESTATION_PAYLOAD_TYPE, ATTESTATION_PAYLOAD_TYPE_V0_4, ATTESTATION_PAYLOAD_TYPE_V0_5, AUTH_GATED_CHECK_IDS, AUTH_GATED_SIGNED_CHECK_IDS_V0_5,
+  AUTH_GATED_SIGNED_CHECK_IDS_BY_PAYLOAD_TYPE, authGatedSignedCheckIds, signAttestationPayload,
+} from './attestation.ts'
 export type { AttestationPayloadV0_3, AttestationPayloadV0_4 } from './attestation.ts'
 
 export { credentialShapes, CREDENTIAL_SHAPE_RULES, percentDecoded } from './credential-shapes.ts'

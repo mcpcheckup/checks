@@ -1,0 +1,365 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mcpcheckup.com/schema/attestation-payload-v0.4.json",
+  "description": "The content that goes inside a DSSE envelope's `payload` field (base64-decoded, UTF-8-decoded, then parsed as JSON) for payloadType 'application/vnd.mcpcheckup.attestation+json;version=0.4'. Every property except auth_observation is required so that no field can be silently omitted; nullable fields use an explicit null rather than an absent key, so 'we recorded nothing here' and 'we forgot to ask' are never confused with each other. auth_observation is the one key whose presence is itself the information: it is present exactly when coverage is 'auth_gated' (see the second `allOf` entry), so a 'full' payload carries exactly the v0.3 fields, under the same constraints, plus coverage and run_id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "canonicalization",
+    "suite_id",
+    "suite_version",
+    "suite_digest",
+    "suite_commit",
+    "registry_version",
+    "toolset_projection_version",
+    "protocol_revision",
+    "launch_config_digest",
+    "target",
+    "observed_at",
+    "run",
+    "probe_region",
+    "probe_dns_answer_changed",
+    "assertions",
+    "toolset_fingerprint",
+    "schema_fingerprint",
+    "coverage",
+    "run_id"
+  ],
+  "properties": {
+    "canonicalization": {
+      "const": "nfc-jcs/v1",
+      "description": "Which canonicalization scheme produced toolset_fingerprint/schema_fingerprint. Currently the only value this package understands. See @mcpcheckup/canonicalizer's CANONICALIZATION_PROFILE and README for the exact three-step definition and why it is not called 'RFC 8785'."
+    },
+    "suite_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Identifies the check suite that produced these assertions, e.g. 'remote-baseline-v0.1'. Matches packages/checks/checks.json's own suite_id."
+    },
+    "suite_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$",
+      "description": "The published version of the executable check-suite package that ran these checks (semver). Distinct from registry_version, which versions the static check *definitions*, not the code that executes them."
+    },
+    "suite_digest": {
+      "type": "string",
+      "pattern": "^sha512-[A-Za-z0-9+/]{86}==$",
+      "description": "A Subresource-Integrity-formatted sha512 digest identifying the exact check-suite source tree that produced these assertions. The recipe, exactly: sha512 (SRI base64) over the raw bytes of `git ls-tree -r -z --full-tree <commit> -- packages/checks`, where <commit> is this payload's own suite_commit. That command's output is the only input — no packaging step, no npm, no build — so the value is recomputable by anyone who can read the repository at that commit, with no build tooling and nothing published anywhere. suite_commit is a commit of the public repository github.com/mcpcheckup/checks, so anyone can run that command. The probe's deploy step computes this value from the commit being deployed and injects it, and the probe's committed configuration carries a deliberately invalid placeholder in its place, so a deploy that skipped that step refuses to probe rather than signing a stale value. The `-z` flag is mandatory, not stylistic: without it git renders path names through core.quotePath, a per-user git config, so the moment any file under packages/checks has a non-ASCII name the same commit produces two different byte sequences — and therefore two different digests — depending only on whose config ran the command. With `-z` the paths are emitted raw and NUL-terminated and both configurations agree. Restricted to sha512 specifically: a SHA-512 digest is always exactly 64 bytes, which standard base64 always encodes as exactly 86 characters plus '==' padding — that length is arithmetic, not a guess, so it is enforced here and a truncated or hand-typo'd digest is rejected instead of silently accepted. This is NOT npm's `dist.integrity`: v0.1 and v0.2 defined this field that way, but packages/checks is `private: true` and has never been published, so that definition was unreachable by construction and no value produced under it is reproducible — see packages/checks/README.md for what those historical values do and do not identify."
+    },
+    "suite_commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "The 40-hex-character git commit sha, on `main`, at which this payload's suite_digest was computed. It is what tells a verifier which commit to run suite_digest's own command against: without it the digest names no starting point, and a third party would have to guess which tree to check out before `git ls-tree` could produce anything to compare. Lowercase hex only and exactly 40 characters, matching git's own object-name output — an uppercase, truncated, or over-long value is rejected rather than silently accepted. A SHA-256 repository would make this 64 hex characters instead; this pattern deliberately does not accept that length, and supporting SHA-256 object names is explicitly out of scope for this payload version — a later payload version would widen the pattern rather than this one quietly accepting both."
+    },
+    "registry_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$",
+      "description": "packages/checks/checks.json's own registry_version at the time these checks ran — which version of the check *definitions* (predicates, explanations, failure_status mapping) was in effect."
+    },
+    "toolset_projection_version": {
+      "type": "string",
+      "pattern": "^v[0-9]+$",
+      "description": "@mcpcheckup/canonicalizer's TOOLSET_PROJECTION_VERSION at the time toolset_fingerprint/schema_fingerprint were computed — which fields of a tools/list response were allowlisted into the fingerprint."
+    },
+    "protocol_revision": {
+      "description": "The MCP protocol revision the tested server was observed speaking, e.g. '2026-07-28'. A calendar date. It need not be one of the dates in packages/checks/checks.json's protocol_revision check's revision_matrix. Whether the revision is recognised is stated by the protocol_revision assertion in the same payload when that assertion is VERIFIED or FAILED; when it is UNVERIFIED, as in an auth_gated payload, the revision was not compared. format:\"date\" additionally rejects calendar-impossible values (month 13, day 40, Feb 30, ...) that the shape-only pattern alone would let through. Always a date under coverage 'full'. Under 'auth_gated' it is a date when a handshake response declared one before the authentication challenge stopped the run, and null when the challenge came first (the cross-field rule is the second `allOf` entry).",
+      "oneOf": [{ "type": "null" }, { "type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }]
+    },
+    "launch_config_digest": {
+      "description": "sha256:<64 lowercase hex> digest of the stdio launch configuration (command, args, relevant env keys) used for this run. REQUIRED (non-null) when target.transport is 'stdio', because a stdio server's toolset can vary with its launch environment (PRD §12.1) — comparisons across runs are only meaningful for the same launch config. MUST be null for target.transport 'remote', which has no launch config to pin. (The precise cross-field rule — which value is legal for which transport — is enforced by the top-level `allOf` below, not by this subschema alone; a bare TypeScript consumer sees `string | null` here rather than a fully narrowed type, because that specific rule spans two different parts of the object and TypeScript has no clean way to express 'this sibling field's type depends on a nested field two levels away' as a plain type alias.)",
+      "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }]
+    },
+    "target": {
+      "description": "Identifies what was tested. Mirrors the providers/targets tables' own shape and slug pattern (supabase/migrations/0001_core.sql), but as a portable identifier — never a database UUID. Expressed as two complete, mutually exclusive shapes (rather than one shape plus an if/then patch) specifically so the generated TypeScript type is a real discriminated union on `transport`, not a loosened catch-all.",
+      "oneOf": [
+        { "$ref": "#/$defs/remoteTarget" },
+        { "$ref": "#/$defs/stdioTarget" }
+      ]
+    },
+    "observed_at": { "$ref": "#/$defs/timestamp" },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["started_at", "finished_at"],
+      "properties": {
+        "started_at": { "$ref": "#/$defs/timestamp" },
+        "finished_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    "probe_region": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Which probe region observed this run. A finding is only ever a claim about what was seen from this vantage point — see packages/checks/checks.json's cannot_zh notes."
+    },
+    "probe_dns_answer_changed": {
+      "description": "Whether this run's outbound requests observed the target hostname's DNS answer change mid-probe (re-resolved and compared after every request by @mcpcheckup/ssrf-guard's guardedFetch — its dnsAnswerChangedDuringProbe signal). This is a condition of THIS RUN, sitting alongside probe_region — not a judgment about the target, and deliberately not surfaced as any check_id in packages/checks/checks.json or folded into any assertion's assertion_status: many healthy production endpoints legitimately return different DNS answers across requests (round-robin load balancing, CDN edge selection, active failover), so treating this as a per-check verdict would misjudge routine DNS behavior as a target defect — exactly the kind of false positive this project's >3% kill criteria exists to prevent. It is, however, real evidence worth signing into the envelope: it is the source fact behind packages/checks' ProbeResult.disqualifiedFromPublication (see that package's README), kept as a separate field here so a consumer never has to infer this specific network condition from a field whose purpose may broaden later. REQUIRED (boolean, non-null) when target.transport is 'remote'. MUST be null for 'stdio', which launches a local process and performs no DNS resolution to observe.",
+      "oneOf": [{ "type": "null" }, { "type": "boolean" }]
+    },
+    "assertions": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/assertion" }
+    },
+    "toolset_fingerprint": {
+      "description": "digest() of projectToolset(tools) from @mcpcheckup/canonicalizer, under the canonicalization scheme named in the `canonicalization` field. Always present under coverage 'full'; always null under 'auth_gated', where the tool list sits behind the authentication challenge and was never observed.",
+      "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }]
+    },
+    "schema_fingerprint": {
+      "description": "digest() of projectSchemas(tools) from @mcpcheckup/canonicalizer, under the canonicalization scheme named in the `canonicalization` field. Always present under coverage 'full'; always null under 'auth_gated', for the same reason as toolset_fingerprint.",
+      "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }]
+    },
+    "coverage": {
+      "enum": ["full", "auth_gated"],
+      "description": "How far the run got, and so what the assertions can speak to. 'full': the run reached the tool list, as the run behind every v0.3 payload did. 'auth_gated': the server answered the probe's credential-free request with HTTP 401 and a well-formed authentication challenge, and the probe sent no credentials in any request, before or after the challenge. Only the checks observable from outside that wall were run; every other assertion is UNVERIFIED with its reason, toolset_fingerprint and schema_fingerprint are null, and auth_observation records what the challenge said."
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "description": "Identifies the probe run that produced this payload: a UUID in lowercase hyphenated form (8-4-4-4-12 hex digits). A new one is generated for every run, a retried run included."
+    },
+    "auth_observation": { "$ref": "#/$defs/authObservation" }
+  },
+  "allOf": [
+    {
+      "description": "launch_config_digest and probe_dns_answer_changed both track target.transport, not just target's own internal fields: stdio requires launch_config_digest (a stdio server's toolset can vary with its launch environment, PRD §12.1) and forbids probe_dns_answer_changed (a local stdio launch does no DNS resolution to observe); remote is the mirror image — no launch config to pin, but DNS-answer-change observability applies.",
+      "if": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "object",
+            "properties": { "transport": { "const": "stdio" } },
+            "required": ["transport"]
+          }
+        },
+        "required": ["target"]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "launch_config_digest": { "type": "string" },
+          "probe_dns_answer_changed": { "type": "null" }
+        }
+      },
+      "else": {
+        "type": "object",
+        "properties": {
+          "launch_config_digest": { "type": "null" },
+          "probe_dns_answer_changed": { "type": "boolean" }
+        }
+      }
+    },
+    {
+      "description": "protocol_revision, toolset_fingerprint, schema_fingerprint, auth_observation and the assertions all track coverage. 'auth_gated' requires auth_observation, requires both fingerprints to be null, leaves protocol_revision a date or null, requires every assertion whose check_id is not reachability, redirect_policy, transport_type or auth_metadata to be UNVERIFIED with a non-null unverified_reason, and is only possible for a remote target, since an HTTP 401 challenge needs an HTTP endpoint. 'full' keeps v0.3's rules exactly: protocol_revision and both fingerprints are strings and auth_observation is absent.",
+      "if": {
+        "type": "object",
+        "properties": { "coverage": { "const": "auth_gated" } },
+        "required": ["coverage"]
+      },
+      "then": {
+        "type": "object",
+        "required": ["auth_observation"],
+        "properties": {
+          "auth_observation": { "type": "object" },
+          "target": { "type": "object", "properties": { "transport": { "const": "remote" } } },
+          "toolset_fingerprint": { "type": "null" },
+          "schema_fingerprint": { "type": "null" },
+          "assertions": {
+            "type": "array",
+            "items": {
+              "if": {
+                "type": "object",
+                "properties": { "check_id": { "not": { "enum": ["reachability", "redirect_policy", "transport_type", "auth_metadata"] } } },
+                "required": ["check_id"]
+              },
+              "then": {
+                "type": "object",
+                "required": ["unverified_reason"],
+                "properties": { "assertion_status": { "const": "UNVERIFIED" }, "unverified_reason": { "type": "object" } }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "type": "object",
+        "properties": {
+          "protocol_revision": { "type": "string" },
+          "toolset_fingerprint": { "type": "string" },
+          "schema_fingerprint": { "type": "string" },
+          "auth_observation": false
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "slug": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+      "description": "RFC 3339, always millisecond precision, always a literal 'Z' offset — exactly what Date.prototype.toISOString() produces, and nothing else. format:\"date-time\" alone would accept several other legal RFC 3339 spellings of the same or a nearby instant (no fractional seconds, six-digit fractional seconds, a numeric +00:00 offset instead of Z, a non-UTC offset) — every one of those is a different byte sequence and therefore canonicalizes to a different fingerprint even when it names the same moment, so exactly one spelling has to be the only legal one."
+    },
+    "remoteTarget": {
+      "title": "RemoteTarget",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "name", "transport", "endpoint_url", "package_ref"],
+      "properties": {
+        "provider": { "$ref": "#/$defs/slug", "description": "Slug identifying who publishes this target, e.g. an npm scope, a GitHub org, or a hosting operator." },
+        "name": { "$ref": "#/$defs/slug", "description": "Slug identifying this target within its provider." },
+        "transport": { "const": "remote" },
+        "endpoint_url": { "type": "string", "format": "uri", "minLength": 1, "description": "The remote MCP endpoint URL." },
+        "package_ref": { "type": "null", "description": "Always null for a remote target — there is no stdio package to reference." }
+      }
+    },
+    "stdioTarget": {
+      "title": "StdioTarget",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "name", "transport", "endpoint_url", "package_ref"],
+      "properties": {
+        "provider": { "$ref": "#/$defs/slug", "description": "Slug identifying who publishes this target, e.g. an npm scope, a GitHub org, or a hosting operator." },
+        "name": { "$ref": "#/$defs/slug", "description": "Slug identifying this target within its provider." },
+        "transport": { "const": "stdio" },
+        "endpoint_url": { "type": "null", "description": "Always null for a stdio target — there is no network endpoint." },
+        "package_ref": { "type": "string", "minLength": 1, "description": "The stdio package identifier (e.g. an npm or PyPI package@version reference)." }
+      }
+    },
+    "assertionBase": {
+      "title": "AssertionBase",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["check_id", "docs_version", "execution_status", "assertion_status", "evidence_provenance", "reason", "unverified_reason"],
+      "description": "One check's result. execution_status and assertion_status are deliberately separate fields — 'did the probe itself run to completion' and 'what did it conclude' are orthogonal and must never be collapsed into a single pass/fail boolean (CLAUDE.md 三条不可违反的产品原则 #3).",
+      "properties": {
+        "check_id": { "$ref": "#/$defs/checkId" },
+        "docs_version": { "$ref": "#/$defs/docsVersion" },
+        "execution_status": { "$ref": "#/$defs/executionStatus" },
+        "assertion_status": { "enum": ["VERIFIED", "FAILED", "OBSERVED_RISK", "UNVERIFIED"] },
+        "evidence_provenance": { "$ref": "#/$defs/evidenceProvenance" },
+        "reason": { "$ref": "#/$defs/reasonRef" },
+        "unverified_reason": { "$ref": "#/$defs/reasonRef" }
+      }
+    },
+    "assertion": {
+      "title": "Assertion",
+      "description": "AssertionBase plus one cross-field rule ajv enforces at runtime: when assertion_status is UNVERIFIED, at least one of reason/unverified_reason must be a non-null reasonRef. That single rule is layered on via allOf/if/then below instead of folded into AssertionBase's own properties, because reason and unverified_reason's *types* (ReasonRef | null) never change based on assertion_status — only whether a value is required to be non-null does — so there is nothing for a discriminated TypeScript union to usefully express here; AssertionBase alone is already the precise type.",
+      "allOf": [
+        { "$ref": "#/$defs/assertionBase" },
+        {
+          "if": {
+            "type": "object",
+            "properties": { "assertion_status": { "const": "UNVERIFIED" } },
+            "required": ["assertion_status"]
+          },
+          "then": {
+            "type": "object",
+            "description": "Mirrors the database's own `unverified_needs_reason` constraint (assertion_status <> 'UNVERIFIED' OR coalesce(unverified_reason, reason) IS NOT NULL). A reasonRef is either null or a {key, params?} object whose own `required: [\"key\"]` and key pattern already rule out an empty/blank reference (see $defs.reasonRef) — so ruling out `null` here (via `\"type\": \"object\"`, since reasonRef's base schema already constrains the field to `null | {key,...}`) is sufficient to mean 'is the non-null variant', with no separate minLength/pattern check needed the way the v0.1 bare-string shape required.",
+            "anyOf": [
+              { "properties": { "unverified_reason": { "type": "object" } }, "required": ["unverified_reason"] },
+              { "properties": { "reason": { "type": "object" } }, "required": ["reason"] }
+            ]
+          }
+        }
+      ]
+    },
+    "checkId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "description": "References a check_id in packages/checks/checks.json."
+    },
+    "docsVersion": {
+      "type": "string",
+      "pattern": "^v[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "description": "Which version of that check's own docs_version (predicate/explain text) was in effect — pins down what the check even claimed to test, independent of registry_version."
+    },
+    "executionStatus": {
+      "enum": ["COMPLETED", "ERROR", "SKIPPED", "BLOCKED"],
+      "description": "Did the probe itself run to completion? Independent of what it concluded."
+    },
+    "evidenceProvenance": {
+      "enum": ["INDEPENDENTLY_OBSERVED", "SELF_ATTESTED", "STATICALLY_ANALYZED"],
+      "description": "How this evidence was obtained — a third, orthogonal dimension from execution_status/assertion_status."
+    },
+    "reasonRef": {
+      "description": "A stable, language-neutral reference to reader-facing copy: a catalog key plus optional structured parameters. Rendered into prose by locale at read time (@mcpcheckup/checks' REASON_MESSAGES catalog, or checks.json for the no_baseline_reason special case) — never baked into the signed bytes as prose. v0.1 payloads used a bare string here; v0.2's payloadType version distinguishes the two shapes, so a consumer must branch on payloadType before parsing this field.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["key"],
+          "properties": {
+            "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+            "params": {
+              "type": "object",
+              "additionalProperties": { "oneOf": [{ "type": "string" }, { "type": "number" }] }
+            }
+          }
+        }
+      ]
+    },
+    "authObservation": {
+      "title": "AuthObservation",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scheme", "param_names", "param_names_truncated", "resource_metadata_url", "resource_metadata_url_withheld", "resource_metadata_body_digest"],
+      "description": "What the authentication challenge that stopped an 'auth_gated' run said, reduced to names, at most one URL and at most one digest. Apart from resource_metadata_url, which is recorded only under the rules in its own description, no auth-param value is recorded: not realm, not scope, not any other. Of the RFC 9728 protected resource metadata document only a digest of its bytes is kept.",
+      "properties": {
+        "scheme": {
+          "type": "string",
+          "pattern": "^[a-z0-9!#$%&'*+.^_`|~-]{1,64}$",
+          "description": "The challenge's auth-scheme, lowercased, e.g. 'bearer': one HTTP token (letters, digits and ! # $ % & ' * + - . ^ _ ` | ~), at most 64 characters. When the WWW-Authenticate value carries more than one challenge, scheme and param_names describe the first one in header order and no other."
+        },
+        "param_names": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[a-z0-9_-]{1,32}$" },
+          "description": "The names of the challenge's auth-params, lowercased, without duplicates and sorted in ascending code-point order: names only, never their values. Each name is 1 to 32 characters of a-z, 0-9, '_' and '-'; at most 16 names. The order is part of the format, because two orders canonicalize to different bytes, but JSON Schema cannot express it, so a schema validator does not check it."
+        },
+        "param_names_truncated": {
+          "type": "boolean",
+          "description": "true when at least one of the challenge's auth-param names was left out of param_names: a name that, lowercased, is not 1 to 32 characters of a-z, 0-9, '_' and '-'; a name this package's credentialShapes() flags, as the challenge carries it or lowercased; or a name after the 16th in ascending code-point order. false when every name is listed. A name that appears more than once is listed once and does not count as left out."
+        },
+        "resource_metadata_url": {
+          "description": "The resource_metadata URL the probe requested the RFC 9728 protected resource metadata document from: the value of the last quoted resource_metadata parameter in the WWW-Authenticate value, whichever challenge carries it, in the form WHATWG URL serialization gives it (new URL(value).href). Recorded only when that form is https, has a host of lowercase letters, digits, '.', '_' and '-' and at most a port after it, carries no userinfo, query or fragment, has a path of RFC 3986 path characters and well-formed percent-escapes only, is at most 512 characters long, and neither that form nor the value as the WWW-Authenticate value gives it has anything this package's credentialShapes() flags. null when the WWW-Authenticate value names none or an empty one, and also null when it names one that breaks any of those rules or is not a URL; resource_metadata_url_withheld tells the two apart.",
+          "oneOf": [{ "type": "null" }, { "type": "string", "format": "uri", "maxLength": 512, "pattern": "^https://[^/?#@\\s]+(/[^?#\\s]*)?$" }]
+        },
+        "resource_metadata_url_withheld": {
+          "type": "boolean",
+          "description": "true when the WWW-Authenticate value named a resource_metadata URL that was not recorded because it is not a URL or broke a rule stated under resource_metadata_url, which is then null. false otherwise."
+        },
+        "resource_metadata_body_digest": {
+          "description": "sha256:<64 lowercase hex> over the exact bytes of the body of the HTTP 200 response, after any redirects the probe followed, to its request for the RFC 9728 protected resource metadata document at the URL described under resource_metadata_url: the body as the probe's HTTP client returned it, which is after that client has removed any Content-Encoding it supports and before any character decoding or JSON parsing. Present whenever such a response was received, also when resource_metadata_url is withheld. The document itself is never recorded. null when no such response was received, which is always the case when no resource_metadata URL was named.",
+          "oneOf": [{ "type": "null" }, { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }]
+        }
+      },
+      "if": {
+        "type": "object",
+        "properties": { "resource_metadata_url_withheld": { "const": true } },
+        "required": ["resource_metadata_url_withheld"]
+      },
+      "then": {
+        "description": "A withheld URL is not recorded, so resource_metadata_url_withheld true and a non-null resource_metadata_url never occur together.",
+        "type": "object",
+        "properties": { "resource_metadata_url": { "type": "null" } }
+      },
+      "else": {
+        "description": "Not withheld and null means the challenge named no resource_metadata URL: nothing was requested, so there is no body digest either.",
+        "type": "object",
+        "if": {
+          "type": "object",
+          "properties": { "resource_metadata_url": { "type": "null" } },
+          "required": ["resource_metadata_url"]
+        },
+        "then": {
+          "type": "object",
+          "properties": { "resource_metadata_body_digest": { "type": "null" } }
+        }
+      }
+    }
+  }
+}

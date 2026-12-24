@@ -507,23 +507,32 @@ await t('剩余时间恰为 0：抛 ProbeAborted(MAX_DURATION)（原文案、原
 })
 
 await t('一直不返回的 fetchImpl（无视 timeoutMs）：在剩余时间到点时被 wire.ts 自己的计时器截断，抛 ProbeAborted(MAX_DURATION)', async () => {
-  let calls = 0
-  const fetchImpl: FetchLike = () => { calls++; return new Promise<Response>(() => {}) }
-  const ctx = ctxWithLeft(200)
-  await assert.rejects(() => watchdog(sendRequest(fetchImpl, 'https://example.com/a', {}, BUDGET, ctx)), isDurationAbort(BUDGET))
-  const lateBy = Date.now() - deadlineOf(ctx)
-  assert.equal(calls, 1, '前提：请求确实发出了，是计时器而不是请求前检查结束了它')
-  assert.ok(lateBy >= -2 && lateBy <= 150, `应在截止时间截断，实际相差 ${lateBy} ms`)
+  // Under the virtual clock (virtual-clock.ts, TODO 2832) time moves only from one
+  // timer to the next, so "at the deadline" is exact however busy the machine is.
+  // Only wire.ts's own timer is due there: without it the next one is the
+  // watchdog's, 3000 ms in, and the call ends with the watchdog's error instead.
+  // (Real timers: the suite 0.19.3 case above, which checks no upper bound.)
+  await withVirtualClock(async (clock) => {
+    let calls = 0
+    const fetchImpl: FetchLike = () => { calls++; return new Promise<Response>(() => {}) }
+    const ctx = ctxWithLeft(200)
+    await assert.rejects(() => watchdog(sendRequest(fetchImpl, 'https://example.com/a', {}, BUDGET, ctx)), isDurationAbort(BUDGET))
+    assert.equal(calls, 1, '前提：请求确实发出了，是计时器而不是请求前检查结束了它')
+    assert.equal(clock.now() - deadlineOf(ctx), 0, '恰在截止时间截断：不早，也不晚')
+  })
 })
 
 await t('读 body 也在截止时间之内：响应头及时到了、body 迟迟读不完，照样在到点时抛 ProbeAborted(MAX_DURATION)', async () => {
-  let textCalls = 0
-  const slowBody = { status: 200, headers: new Headers(), text: () => { textCalls++; return sleep(1_000).then(() => 'late') } } as unknown as Response
-  const fetchImpl: FetchLike = async () => slowBody
-  const ctx = ctxWithLeft(200)
-  await assert.rejects(() => watchdog(sendRequest(fetchImpl, 'https://example.com/a', {}, BUDGET, ctx)), isDurationAbort(BUDGET))
-  assert.equal(textCalls, 1, '前提：body 确实开始读了，是计时器而不是读之前的检查结束了它')
-  assert.ok(Date.now() - deadlineOf(ctx) <= 150, '不得等到 body 读完')
+  await withVirtualClock(async (clock) => {
+    let textCalls = 0, bodyDone = false
+    const slowBody = { status: 200, headers: new Headers(), text: () => { textCalls++; return sleep(1_000).then(() => { bodyDone = true; return 'late' }) } } as unknown as Response
+    const fetchImpl: FetchLike = async () => slowBody
+    const ctx = ctxWithLeft(200)
+    await assert.rejects(() => watchdog(sendRequest(fetchImpl, 'https://example.com/a', {}, BUDGET, ctx)), isDurationAbort(BUDGET))
+    assert.equal(textCalls, 1, '前提：body 确实开始读了，是计时器而不是读之前的检查结束了它')
+    assert.equal(bodyDone, false, '不得等到 body 读完')
+    assert.equal(clock.now() - deadlineOf(ctx), 0, '恰在截止时间截断：不早，也不晚')
+  })
 })
 
 await t('R1 ⑤：被截止时间中止的请求，其后到达的 Response 一个字节都不读，其后报告的 GuardSignals 一律丢弃', async () => {

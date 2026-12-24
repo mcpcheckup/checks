@@ -532,14 +532,16 @@ t('suite_commit 形状不对 → 逐个拒绝（39 位截断、41 位、大写�
   }
 })
 
-console.log('\nschema 版本身份：四份文件的 $id 互不相同（归档不是改个文件名了事）')
+console.log('\nschema 版本身份：五份文件的 $id 互不相同（归档不是改个文件名了事）')
 
-t('当前 schema 的 $id 是 v0.4，三份归档分别是 v0.3 / v0.2 / v0.1，四者互不相同', () => {
-  assert.equal(schema.$id, 'https://mcpcheckup.com/schema/attestation-payload-v0.4.json')
+t('当前 schema 的 $id 是 v0.5，四份归档分别是 v0.4 / v0.3 / v0.2 / v0.1，五者互不相同', () => {
+  const schemaV04 = JSON.parse(readFileSync(new URL('../schema/attestation-payload-v0.4.json', import.meta.url), 'utf8'))
+  assert.equal(schema.$id, 'https://mcpcheckup.com/schema/attestation-payload-v0.5.json')
+  assert.equal(schemaV04.$id, 'https://mcpcheckup.com/schema/attestation-payload-v0.4.json')
   assert.equal(schemaV03.$id, 'https://mcpcheckup.com/schema/attestation-payload-v0.3.json')
   assert.equal(schemaV02.$id, 'https://mcpcheckup.com/schema/attestation-payload-v0.2.json')
   assert.equal(schemaV01.$id, 'https://mcpcheckup.com/schema/attestation-payload-v0.1.json')
-  assert.equal(new Set([schema.$id, schemaV03.$id, schemaV02.$id, schemaV01.$id]).size, 4)
+  assert.equal(new Set([schema.$id, schemaV04.$id, schemaV03.$id, schemaV02.$id, schemaV01.$id]).size, 5)
 })
 
 console.log('\nattestation-payload-v0.2.json：归档 schema，仅供验证 v0.3 之前签发的 attestation')

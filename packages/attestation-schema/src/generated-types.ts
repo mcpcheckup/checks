@@ -6,7 +6,7 @@
  */
 
 /**
- * The content that goes inside a DSSE envelope's `payload` field (base64-decoded, UTF-8-decoded, then parsed as JSON) for payloadType 'application/vnd.mcpcheckup.attestation+json;version=0.4'. Every property except auth_observation is required so that no field can be silently omitted; nullable fields use an explicit null rather than an absent key, so 'we recorded nothing here' and 'we forgot to ask' are never confused with each other. auth_observation is the one key whose presence is itself the information: it is present exactly when coverage is 'auth_gated' (see the second `allOf` entry), so a 'full' payload carries exactly the v0.3 fields, under the same constraints, plus coverage and run_id.
+ * The content that goes inside a DSSE envelope's `payload` field (base64-decoded, UTF-8-decoded, then parsed as JSON) for payloadType 'application/vnd.mcpcheckup.attestation+json;version=0.5'. Every property except auth_observation is required so that no field can be silently omitted; nullable fields use an explicit null rather than an absent key, so 'we recorded nothing here' and 'we forgot to ask' are never confused with each other. auth_observation is the one key whose presence is itself the information: it is present exactly when coverage is 'auth_gated' (see the second `allOf` entry), so a 'full' payload carries exactly the v0.3 fields plus coverage and run_id, under v0.3's constraints and one more that binds both coverages: no assertion carries the reason key tls_certificate_auth_gated_scope (the third `allOf` entry).
  */
 export type AttestationPayload = {
   [k: string]: unknown;

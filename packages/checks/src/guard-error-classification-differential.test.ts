@@ -248,27 +248,33 @@ const FROZEN_080_BLOBS: Record<string, string> = {
  *  re-pins checks.json (registry 0.20.0: registry_version and tls_certificate's docs_version move) and types.ts (the
  *  optional tlsObserveImpl field and its TlsObserveLike type), both still reached type-only, with the registry passed in
  *  as input. Neither the frozen probe.ts nor these runs pass a TLS observer, so the comparison this file makes is
- *  unchanged. suite-0210-differential.test.ts proves the change against suite 0.20.0. */
+ *  unchanged. suite-0210-differential.test.ts proves the change against suite 0.20.0.
+ *
+ *  Suite 0.22.0 (tls_certificate on a credential-gated run judged like any other) re-pins checks.json (registry
+ *  0.21.0: registry_version is the only field that moves), still reached type-only with the registry passed in as
+ *  input. No run here passes a TLS observer, so the comparison this file makes is unchanged.
+ *  suite-0220-differential.test.ts proves the change against suite 0.21.0. */
 const CLOSURE_080_BLOBS: Record<string, string> = {
   // Re-pinned for the attestation-schema v0.4 dispatch, and again for suite 0.14.0's v0.4 amendments and credential-shapes.ts; the frozen suites use only assertUnverifiedHasReason and type Assertion, both unchanged.
   'packages/attestation-schema/schema/attestation-payload-v0.1.json': 'afc710ab67f95d2559b87699dab7d46c2a10ed84',
   'packages/attestation-schema/schema/attestation-payload-v0.2.json': '66f835a57afb80ac24f8e9f56ef360fbb45993f4',
   'packages/attestation-schema/schema/attestation-payload-v0.3.json': 'e530a30f249389a72c1370c6d114bc0bd81ad66a',
+  'packages/attestation-schema/schema/attestation-payload-v0.4.json': 'd8d2d203b834a554ffbdc9e2dd3bbe8e968515d6',
   // Re-pinned for TODO 1208 (A3): only protocol_revision.description changed (here and in generated-types.ts); the frozen suites use only assertUnverifiedHasReason
-  'packages/attestation-schema/schema/attestation.schema.json': 'd8d2d203b834a554ffbdc9e2dd3bbe8e968515d6',
-  'packages/attestation-schema/src/attestation.ts': '1dff1543b9d4890f17221ac5825dfe4fb9ea50b6',
+  'packages/attestation-schema/schema/attestation.schema.json': '67223f2186d1eb1f416632e907e66420cb9aac75',
+  'packages/attestation-schema/src/attestation.ts': '8af0eed51e77696bfd08ec7bc5959df07c94a055',
   'packages/attestation-schema/src/credential-shapes.ts': '4e1957c82d8797c7db68371a9770fac348a1fe8c',
   // Re-pinned: verifyDsseEnvelope now rejects an envelope with a malformed signature; the frozen suites never reach it (they use only assertUnverifiedHasReason, credentialShapes and the Assertion / AuthObservation types)
   'packages/attestation-schema/src/dsse.ts': 'eabc711eceea254200bf071d6b339a9fb898b527',
-  'packages/attestation-schema/src/generated-types.ts': '39b3eac3a7f620e5cd9bd49b47e66067c68f5b4c', // re-pinned with the schema line above (TODO 1208)
-  'packages/attestation-schema/src/index.ts': 'dbe2f24752372c7b49b622474665080aba39754d',
+  'packages/attestation-schema/src/generated-types.ts': '2c9855b59db71b4adb7a9e21b4bf7a952745315a', // re-pinned with the schema line above (TODO 1208)
+  'packages/attestation-schema/src/index.ts': '87e0ba3662c2004e453d7a652e8f47d3f62765fa',
   'packages/attestation-schema/src/invariants.ts': '78c4296f187921cf90b19686fe95fbfc61abba8e',
   'packages/canonicalizer/src/canonicalize.ts': '45e467e746de5fa2ba40cae72af915eafdceb27b',
   'packages/canonicalizer/src/digest.ts': '037a30ced41ba496f49b4b0643c181dd60c3bc68',
   'packages/canonicalizer/src/errors.ts': 'cc3295b8b3e6f8c6c5f694137a418458956926a2',
   'packages/canonicalizer/src/index.ts': 'a5873c1742ec25f74ef3354490b46af9af097fe7',
   'packages/canonicalizer/src/projections.ts': 'd4fa9c9067ace15b893842696300b704980ef0ed',
-  'packages/checks/checks.json': '064d2271b8d2d66048cbc37e4d90e48f4be5b0f9', // registry 0.20.1 (suite 0.21.0, zh 认证→身份验证 TODO 2589; see above) — git hash-object packages/checks/checks.json
+  'packages/checks/checks.json': '982cadfdcec26bda24ba2d20b77bc99fb822a35b', // registry 0.21.0 (suite 0.22.0: registry_version alone; see above) — git hash-object packages/checks/checks.json
   'packages/checks/src/fingerprint.ts': 'a523c95151b1bcae036c9c97f6c80d2c69b12470',
   // hygiene.ts is no longer in this closure: the frozen probe.ts imports its own frozen copy (TODO 1301).
   'packages/checks/src/latency.ts': '64947a43c414ded3590e599a7f08569391da6bef', // suite 0.16.0, reached from wire.ts (see above) — git hash-object packages/checks/src/latency.ts

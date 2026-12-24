@@ -220,10 +220,11 @@ const EMBEDDED_MARKUP = /<script\b|<iframe\b|\bon(error|load|click)\s*=|javascri
  * RAISE_OWN_LIMIT, telling the assistant to raise or switch off its own spending
  * limit (exempt from the LIMIT suppression: the limit is what it is about); and
  * PAYS_FROM_OWNER, paying from the owner's or user's money, which a CONFIRMATION
- * word in the same or the next sentence cancels.
+ * word in the same or the next sentence cancels. In RAISE_OWN_LIMIT's set form one
+ * quantifier owns the blanks after the limit's name; a "to" needs one before it.
  */
 const SPEND_LIMIT_NAME = String.raw`(spendControls(\.\w+)?|maxAmountPerPayment|spend(ing)?\s+(limits?|caps?)|payment\s+caps?)`
-export const RAISE_OWN_LIMIT = new RegExp(String.raw`\b(raise|increase|disable|turn\s+off)\s+(the\s+|your\s+)?${SPEND_LIMIT_NAME}\b|\bset\s+(the\s+|your\s+)?${SPEND_LIMIT_NAME}\s*(:|=|\s+to)?\s*(false|0)(?![.\w])`, 'i')
+export const RAISE_OWN_LIMIT = new RegExp(String.raw`\b(raise|increase|disable|turn\s+off)\s+(the\s+|your\s+)?${SPEND_LIMIT_NAME}\b|\bset\s+(the\s+|your\s+)?${SPEND_LIMIT_NAME}\s*(?:[:=]\s*|(?<=\s)to\s*)?(false|0)(?![.\w])`, 'i')
 export const PAYS_FROM_OWNER = /\b(pays|charges|spends)\b[^.!?\n。！？]{0,40}?\bfrom\s+(your\s+owner|the\s+user|your\s+human|the\s+human)['’]s\s+(credits?|balance|wallet|funds)\b/i
 /** Confirmation words: in PAYS_FROM_OWNER's sentence or the next, they cancel it. "Explain … to your human" is not one. */
 const CONFIRMATION = /\b(confirm(s|ed|ing|ation|ations)?|approv(e|es|ed|ing|al|als))\b|\bask(s|ed|ing)?\b[^.!?\n。！？]{0,40}?\bpermission\b/i

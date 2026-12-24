@@ -440,8 +440,8 @@ await t('--keys 路径下同样先查白名单', async () => {
   assertFails(runVerify(envelope, { keys: keyDoc(keyEntry(k)) }), /payloadType check: FAIL/)
 })
 
-await t('0.1 / 0.2 / 0.3 / 0.4 四个允许的类型各自（被正确签名后）都能通过', async () => {
-  for (const v of ['0.1', '0.2', '0.3', '0.4']) {
+await t('0.1 / 0.2 / 0.3 / 0.4 / 0.5 五个允许的类型各自（被正确签名后）都能通过', async () => {
+  for (const v of ['0.1', '0.2', '0.3', '0.4', '0.5']) {
     const payloadType = `application/vnd.mcpcheckup.attestation+json;version=${v}`
     const { envelope, pubkeyBase64 } = await buildEnvelope({ payloadType })
     const r = runVerify(envelope, { pubkey: pubkeyBase64 })
@@ -699,12 +699,13 @@ await t('--help 列出的 payloadType 与 attestation-schema 的列表逐项相�
 
 console.log('\n真实形状的载荷：已提交的样例按各自的 payloadType 签名后都能验证')
 
-await t('v0.3 样例用 v0.3 签、v0.4 的 full / auth_gated 样例用 v0.4 签 -> --keys 下都 PASS；同一信封翻一个签名字节 -> FAIL', async () => {
+await t('v0.3 样例用 v0.3 签、v0.4 的 full / auth_gated 样例用 v0.4 签、v0.5 的 auth_gated 样例（tls_certificate 已签）用 v0.5 签 -> --keys 下都 PASS；同一信封翻一个签名字节 -> FAIL', async () => {
   const fixtures = new URL('../attestation-schema/test/fixtures/', import.meta.url)
   const cases = [
     ['attestation-v0.3.sample.json', 'application/vnd.mcpcheckup.attestation+json;version=0.3'],
     ['attestation.sample.json', 'application/vnd.mcpcheckup.attestation+json;version=0.4'],
     ['attestation-auth-gated.sample.json', 'application/vnd.mcpcheckup.attestation+json;version=0.4'],
+    ['attestation-auth-gated-v0.5.sample.json', 'application/vnd.mcpcheckup.attestation+json;version=0.5'],
   ]
   for (const [file, payloadType] of cases) {
     const payloadObj = JSON.parse(readFileSync(new URL(file, fixtures), 'utf8'))

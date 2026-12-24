@@ -12,15 +12,15 @@ the whole contract. There's nothing else to reverse-engineer.
 
 ```
 DSSE envelope (secure-systems-lab/dsse, unmodified)
-├─ payloadType: "application/vnd.mcpcheckup.attestation+json;version=0.4"
-│    (";version=0.3" / ";version=0.2" / ";version=0.1" for envelopes signed
-│    before the respective payload bumps — see "Verifying an archived-version
-│    envelope" below)
+├─ payloadType: "application/vnd.mcpcheckup.attestation+json;version=0.5"
+│    (";version=0.4" / ";version=0.3" / ";version=0.2" / ";version=0.1" for
+│    envelopes signed before the respective payload bumps — see "Verifying an
+│    archived-version envelope" below; what v0.5 changed: see "v0.5" below)
 ├─ payload: base64(SERIALIZED_BODY)
 │    SERIALIZED_BODY = canonicalize(attestation payload)  — nfc-jcs/v1, see below
 └─ signatures[]: [{ keyid?, sig: base64(Ed25519(PAE(payloadType, SERIALIZED_BODY))) }]
 
-attestation payload (schema/attestation.schema.json, draft 2020-12, v0.4; schema/attestation-payload-v0.3.json, -v0.2.json and -v0.1.json for the archived shapes)
+attestation payload (schema/attestation.schema.json, draft 2020-12, v0.5; schema/attestation-payload-v0.4.json, -v0.3.json, -v0.2.json and -v0.1.json for the archived shapes)
 ├─ canonicalization, suite_id, suite_version, suite_digest, suite_commit,
 │  registry_version, toolset_projection_version, protocol_revision,
 │  launch_config_digest              — every rule that produced this attestation, versioned
@@ -271,6 +271,15 @@ the challenge. Only the checks observable from outside that wall were run; every
 `protocol_revision` is `null` unless a handshake response declared one before
 the challenge.
 
+**v0.5** differs from v0.4 in two rules. A v0.4 `"auth_gated"` payload
+carries every check but the four of `AUTH_GATED_CHECK_IDS` as `UNVERIFIED`. A
+v0.5 one may also carry `tls_certificate` with whatever status its own
+observation gave it (`AUTH_GATED_SIGNED_CHECK_IDS_V0_5`), and no v0.5 payload
+carries the reason key `tls_certificate_auth_gated_scope`. Which checks an
+`"auth_gated"` signature vouches for therefore depends on the envelope's
+`payloadType`: `authGatedSignedCheckIds(payloadType)` returns that set, and
+`null` for a payloadType that has no `"auth_gated"` coverage.
+
 `run_id` is a lowercase UUID identifying the run that produced the payload,
 new for every run.
 
@@ -343,8 +352,8 @@ directly — see `digest()` in `@mcpcheckup/canonicalizer`.)
    payload's `observed_at` as described there.
    Reject if `envelope.payloadType` isn't one of the payload types this
    package defines —
-   `"application/vnd.mcpcheckup.attestation+json;version=0.4"` (the current
-   schema, and what attestations are signed as), `";version=0.3"`,
+   `"application/vnd.mcpcheckup.attestation+json;version=0.5"` (the current
+   schema, and what attestations are signed as), `";version=0.4"`, `";version=0.3"`,
    `";version=0.2"` or `";version=0.1"` (see "Verifying an archived-version
    envelope" below) — and if no signature verifies.
 3. **Parse** `SERIALIZED_BODY` as UTF-8 JSON. Per DSSE's own security
@@ -353,17 +362,19 @@ directly — see `digest()` in `@mcpcheckup/canonicalizer`.)
    confusion PAE closes.
 4. **Validate the parsed object** against the schema matching
    `envelope.payloadType` — `schema/attestation.schema.json` for
-   `;version=0.4`, `schema/attestation-payload-v0.3.json` for `;version=0.3`,
+   `;version=0.5`, `schema/attestation-payload-v0.4.json` for `;version=0.4`,
+   `schema/attestation-payload-v0.3.json` for `;version=0.3`,
    `schema/attestation-payload-v0.2.json` for `;version=0.2`,
    `schema/attestation-payload-v0.1.json` for `;version=0.1` — with any draft
    2020-12 validator. `attestationSchemaForPayloadType(envelope.payloadType)`
    does exactly this mapping and throws on any other value; it never falls
    back to the current schema. Reject on failure — a signature only proves
    who sent it, not that it's shaped like an attestation. **Always branch on
-   `payloadType` before picking a schema**: the four payload shapes differ
+   `payloadType` before picking a schema**: the five payload shapes differ
    (v0.1's `reason`/`unverified_reason` are bare strings, later versions'
    are `{key, params?}` objects; v0.3 adds a required `suite_commit`; v0.4
-   adds `coverage` and `run_id`), so
+   adds `coverage` and `run_id`; v0.5 widens what an `"auth_gated"` payload
+   may carry), so
    validating a payload against another version's schema fails even though
    the envelope and signature are both completely valid.
 5. Optionally, **recompute** `canonicalize(payload)` and compare it byte for
@@ -394,7 +405,7 @@ if (!sigOk) throw new Error('signature does not verify')
 const payload = JSON.parse(new TextDecoder().decode(base64Decode(envelope.payload))) // step 3
 
 // step 4: validate against the schema that payloadType selected — never against
-// ATTESTATION_SCHEMA unconditionally, which only matches ;version=0.4 envelopes.
+// ATTESTATION_SCHEMA unconditionally, which only matches ;version=0.5 envelopes.
 const ajv = new Ajv2020({ allErrors: true, strict: true })
 addFormats(ajv)
 const validate = ajv.compile(schema)
@@ -405,7 +416,7 @@ if (!validate(payload)) throw new Error('payload does not match schema: ' + JSON
 
 ### Verifying an archived-version envelope
 
-Three payload shapes predate the current one, and envelopes carrying them are
+Four payload shapes predate the current one, and envelopes carrying them are
 exactly as genuine and exactly as independently verifiable as a current one —
 in each case the payload *shape* changed, not the trust model, the signing
 key, or the meaning of any assertion:
@@ -422,13 +433,17 @@ key, or the meaning of any assertion:
   payload is what v0.4 calls `"full"`. Schema: `schema/attestation-payload-v0.3.json`,
   exported as `ATTESTATION_SCHEMA_V0_3`. Attestations were signed as v0.3 up
   to suite 0.13.0 of `@mcpcheckup/checks`.
+- `;version=0.4` — an `"auth_gated"` payload carries `tls_certificate` as
+  `UNVERIFIED`. Schema: `schema/attestation-payload-v0.4.json`, exported as
+  `ATTESTATION_SCHEMA_V0_4`. Attestations were signed as v0.4 by suites 0.14.0
+  to 0.21.0 of `@mcpcheckup/checks`.
 
 Each archived file is the exact schema those envelopes were validated against
 at signing time. Follow the same five steps above; the only difference is which
 `payloadType` you expect and which schema step 4 validates against —
 `attestationSchemaForPayloadType()` picks it for you. Attestations are signed
-as v0.4 now, so no new envelope is produced under an archived shape; these schemas exist
-so the ones that already exist stay verifiable forever.
+as v0.5 since suite 0.22.0; v0.1 to v0.4 envelopes are no longer produced. These schemas exist
+so the envelopes that already exist stay verifiable forever.
 
 ## API
 
@@ -446,10 +461,15 @@ import {
 
   // attestation-specific
   ATTESTATION_PAYLOAD_TYPE,    // ";version=0.3", the archived v0.3 label
-  ATTESTATION_PAYLOAD_TYPE_V0_4, // ";version=0.4", what attestations are signed as
-  AUTH_GATED_CHECK_IDS,        // the four checks an "auth_gated" payload carries as observed
+  ATTESTATION_PAYLOAD_TYPE_V0_4, // ";version=0.4", the archived v0.4 label
+  ATTESTATION_PAYLOAD_TYPE_V0_5, // ";version=0.5", the current schema, what attestations are signed as
+  AUTH_GATED_CHECK_IDS,        // the four checks that make a run "auth_gated"; all a v0.4 "auth_gated" payload carries as observed
+  AUTH_GATED_SIGNED_CHECK_IDS_V0_5, // those four and tls_certificate: what a v0.5 "auth_gated" payload may carry as observed
+  AUTH_GATED_SIGNED_CHECK_IDS_BY_PAYLOAD_TYPE, // payloadType -> that set, for the payload types with "auth_gated" coverage
+  authGatedSignedCheckIds,     // the same lookup as a function; null for any other payloadType
   signAttestationPayload,     // canonicalize(payload) via nfc-jcs/v1, then DSSE-sign it under ATTESTATION_PAYLOAD_TYPE
-  ATTESTATION_SCHEMA,          // the parsed schema/attestation.schema.json object (current, v0.4)
+  ATTESTATION_SCHEMA,          // the parsed schema/attestation.schema.json object (current, v0.5)
+  ATTESTATION_SCHEMA_V0_4,     // the parsed schema/attestation-payload-v0.4.json object (archived)
   ATTESTATION_SCHEMA_V0_3,     // the parsed schema/attestation-payload-v0.3.json object (archived)
   ATTESTATION_SCHEMA_V0_2,     // the parsed schema/attestation-payload-v0.2.json object (archived)
   ATTESTATION_SCHEMA_V0_1,     // the parsed schema/attestation-payload-v0.1.json object (archived)
@@ -468,7 +488,7 @@ import {
   type AttestationPayload,
   type AuthObservation,
   type AttestationPayloadV0_3, // derived from AttestationPayload: the v0.3 shape signAttestationPayload takes
-  type AttestationPayloadV0_4, // the v0.4 shape, either coverage
+  type AttestationPayloadV0_4, // the v0.4 or v0.5 shape, either coverage
   type RemoteTarget,
   type StdioTarget,
   type Assertion,
@@ -527,6 +547,10 @@ such gap — see `RemoteTarget | StdioTarget`.
   `auth_observation` rule, accepted and rejected, including that an
   `"auth_gated"` payload carries every check but the four of
   `AUTH_GATED_CHECK_IDS` as `UNVERIFIED` with a reason.
+- `src/schema-v05.test.ts` — the v0.4 archive's sha256; v0.5 is v0.4 with
+  `tls_certificate` added to the `"auth_gated"` set and the
+  `tls_certificate_auth_gated_scope` reason key refused; which payloads each
+  version accepts and rejects.
 - `src/auth-observation-credentials.test.ts` — no credential-shaped string
   (a JWT, an authorization header value, a vendor key, a long hex or
   high-entropy token, a private key block) placed in any string of

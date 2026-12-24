@@ -103,11 +103,10 @@ const NOT_READ: Record<Exclude<TlsOutcome, 'ok'>, { key: string; execution_statu
 }
 const UNAVAILABLE: TlsVerdict = { execution_status: 'SKIPPED', assertion_status: 'UNVERIFIED', reason: { key: 'tls_observer_unavailable' } }
 
-/** tls_certificate for one run whose caller supplied tlsObserveImpl. In order:
- *  - the handshake stopped at a credential gate (`credentialGated`, the one gate
- *    an auth_gated payload signs, which requires every row outside its four
- *    checks to be UNVERIFIED): SKIPPED/UNVERIFIED tls_certificate_auth_gated_scope,
- *    whatever the observation says;
+/** tls_certificate for one run whose caller supplied tlsObserveImpl. Suite
+ *  0.22.0: a run whose handshake stopped at a credential gate is judged like
+ *  any other (a v0.5 auth_gated payload signs this row with whatever status it
+ *  has); suite 0.21.0 wrote a scope reason there instead. In order:
  *  - no observation: SKIPPED/UNVERIFIED tls_observer_unavailable (our side did
  *    not get a result: nothing was observed and nothing is said about the
  *    endpoint);
@@ -122,8 +121,7 @@ const UNAVAILABLE: TlsVerdict = { execution_status: 'SKIPPED', assertion_status:
  *  - otherwise VERIFIED, with no reason.
  *  A FAILED reason carries not_after, and code (Node.js's error code) only when
  *  there is one: params hold strings and numbers only, never null. */
-export function judgeTlsCertificate(observation: TlsObservation | null, credentialGated: boolean, observedAt: () => string): TlsVerdict {
-  if (credentialGated) return { execution_status: 'SKIPPED', assertion_status: 'UNVERIFIED', reason: { key: 'tls_certificate_auth_gated_scope' } }
+export function judgeTlsCertificate(observation: TlsObservation | null, observedAt: () => string): TlsVerdict {
   if (observation === null) return structuredClone(UNAVAILABLE)
   if (observation.outcome !== 'ok') {
     const { key, execution_status } = NOT_READ[observation.outcome]
